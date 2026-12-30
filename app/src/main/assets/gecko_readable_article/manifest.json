@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Read You visible article",
-  "version": "3.3.0",
+  "version": "3.4.0",
   "description": "Transfers readable article text locally to the native reader on explicit request.",
   "browser_specific_settings": {
     "gecko": {

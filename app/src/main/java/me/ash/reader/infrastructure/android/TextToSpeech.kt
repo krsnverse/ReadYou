@@ -64,6 +64,49 @@ class TextToSpeechManager @Inject constructor(
     }
 
 
+    private val preferences = context.getSharedPreferences("narration", Context.MODE_PRIVATE)
+
+    fun chooseVoice(activity: Context) {
+        val voices = tts.voices.orEmpty().filter {
+            it.locale.language == "en" && "notInstalled" !in it.features.orEmpty()
+        }.sortedWith(compareByDescending<android.speech.tts.Voice> { it.locale.country == "IN" }
+            .thenByDescending { it.quality }.thenBy { it.name })
+        val labels = listOf("Automatic") + voices.map {
+            val kind = if (it.isNetworkConnectionRequired) "Online" else "Offline"
+            it.locale.getDisplayName(Locale.ENGLISH) + " · " + kind + "\n" + it.name
+        }
+        var index = voices.indexOfFirst { it.name == preferences.getString("voice", null) } + 1
+        val dialog = android.app.AlertDialog.Builder(activity)
+            .setTitle("Narrator · online voices send text to the engine")
+            .setSingleChoiceItems(labels.toTypedArray(), index) { _, selected ->
+                tts.stop()
+                index = selected
+                val voice = voices.getOrNull(index - 1)
+                if (voice != null) {
+                    tts.setOnUtteranceProgressListener(null)
+                    if (tts.setVoice(voice) == TextToSpeech.SUCCESS) {
+                        tts.speak("Good morning. Today we explore India's economy, from Delhi to the coast.",
+                            TextToSpeech.QUEUE_FLUSH, null, "sample")
+                    } else android.widget.Toast.makeText(activity, "Voice unavailable", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setPositiveButton("Save") { _, _ ->
+                preferences.edit().putString("voice", voices.getOrNull(index - 1)?.name).apply()
+            }
+            .setNegativeButton("Cancel", null)
+            .setNeutralButton("Add voices") { _, _ ->
+                runCatching {
+                    activity.startActivity(android.content.Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)
+                        .setPackage(tts.defaultEngine))
+                }.onFailure {
+                    runCatching { activity.startActivity(android.content.Intent("com.android.settings.TTS_SETTINGS")) }
+                        .onFailure { android.widget.Toast.makeText(activity, "Open Android text-to-speech settings", android.widget.Toast.LENGTH_LONG).show() }
+                }
+            }.create()
+        dialog.setOnDismissListener { tts.stop() }
+        dialog.show()
+    }
+
     fun readHtml(htmlContent: String) {
         coroutineScope.launch {
             val plainText = Html.fromHtml(htmlContent, Html.FROM_HTML_MODE_LEGACY).toString()
@@ -78,7 +121,11 @@ class TextToSpeechManager @Inject constructor(
 
         state = State.Preparing
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        val chosen = preferences.getString("voice", null)
+        val selected = tts.voices.orEmpty().firstOrNull { it.name == chosen }
+        if (selected != null && tts.setVoice(selected) == TextToSpeech.SUCCESS) {
+            // Explicit voice takes precedence over automatic language detection.
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val detected = context.detectLocaleFromText(text.take(500)).firstOrNull()?.locale
             val local = Locale.getDefault()
             val target = detected?.takeIf { it.language != local.language } ?: local

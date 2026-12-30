@@ -395,11 +395,12 @@ fun ReadingPage(
                         onBoldCharacters = { (!boldCharacters).put(context, coroutineScope) },
                         onReadAloud = {
                             viewModel.textToSpeechManager.readHtml(
-                                readerState.content.text ?: return@BottomBar
+                                cleanReadingHtml(readerState.content.text ?: return@BottomBar, readerState.author, readerState.link)
                             )
                         },
                         ttsButton = {
                             TtsButton(
+                                voicePicker = { viewModel.textToSpeechManager.chooseVoice(context) },
                                 onClick = {
                                     when (it) {
                                         TextToSpeechManager.State.Error -> {
@@ -408,7 +409,7 @@ fun ReadingPage(
 
                                         TextToSpeechManager.State.Idle -> {
                                             viewModel.textToSpeechManager.readHtml(
-                                                readerState.content.text ?: ""
+                                                cleanReadingHtml(readerState.content.text ?: "", readerState.author, readerState.link)
                                             )
                                         }
 

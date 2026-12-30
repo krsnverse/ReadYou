@@ -16,7 +16,7 @@
     return true;
   }
   const words = n => n.textContent.replace(/\s+/g,' ').trim();
-  const related = /^(?:also read|read also|related stories|you may also like|explore more|recommended for you|more from (?:bloomberg|the hindu|the times of india|toi|the indian express|mint|livemint|ft|reuters|the economist|the washington post|the new york times))\s*[:|–—-]?$/i;
+  const related = /^(?:also read|read also|related stories|recommended stories|you may also like|explore more|recommended for you|more from (?:bloomberg|the hindu|the times of india|toi|the indian express|mint|livemint|ft|reuters|the economist|the washington post|the new york times))\s*[:|–—-]?$/i;
   function extra(node) {
     if(!node.matches('div,section,p,a,li,span,article') || node.textContent.length>750 ||
        node.querySelector('table,blockquote,math,sup,video,code,figcaption') || node.closest('figure,table,pre,blockquote')) return false;
@@ -101,6 +101,10 @@
       if(node.nodeType!==1 || node.matches(ignored) || !(node.localName==='img' && !node.hidden && getComputedStyle(node).display!=='none' && node.getAttribute('aria-hidden')!=='true') && !visible(node)) return;
       let tag=node.localName;
       if(extra(node))return;
+      if(node.matches('ul,ol,div,section,details') && node.textContent.length<2000 &&
+         node.querySelector('a') && !node.querySelector('table,blockquote,figure,sup') &&
+         (/^(?:table of )?contents\s*\d*/i.test(words(node)) || node.matches('.toc,[role="doc-toc"],.table-of-contents')) &&
+         ![...node.querySelectorAll('p')].some(p=>!p.querySelector('a') && words(p).length>60))return;
       if (['ul','ol','div','section'].includes(tag) && node.children.length>=3 && !node.querySelector('table,blockquote,figure') && node.textContent.length<6000) {
         const links=[...node.querySelectorAll('a')];
         if(links.length>=4 && links.reduce((n,a)=>n+a.textContent.trim().length,0)>node.textContent.trim().length*.8 && !node.querySelector('sup'))return;

@@ -44,7 +44,8 @@ import me.ash.reader.ui.motion.sharedYAxisTransitionSlow
 fun TtsButton(
     modifier: Modifier = Modifier,
     onClick: (TextToSpeechManager.State) -> Unit,
-    state: TextToSpeechManager.State
+    state: TextToSpeechManager.State,
+    voicePicker: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val hapticFeedback = LocalHapticFeedback.current
@@ -92,7 +93,7 @@ fun TtsButton(
                             hapticFeedback.performHapticFeedback(HapticFeedbackType.ContextClick)
                             onClick(state)
                         }, onLongClick = {
-                            try {
+                            if (voicePicker != null) voicePicker() else try {
                                 val intent = Intent().apply {
                                     action = "com.android.settings.TTS_SETTINGS"
                                     flags = Intent.FLAG_ACTIVITY_NEW_TASK
