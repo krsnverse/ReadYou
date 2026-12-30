@@ -1,7 +1,20 @@
 package me.ash.reader.ui.page.home.reading
 
-import org.junit.Assert.*
-import org.junit.Test
+fun main() {
+    ReaderCleanupTest().apply {
+        hinduNavigationAndStandfirst()
+        newslaundry()
+        unseenPublisher()
+        youtube()
+        proseAndPromos()
+    }
+    println("Five reader fixture checks passed")
+}
+
+private fun assertFalse(value: Boolean) = check(!value)
+private fun assertTrue(value: Boolean) = check(value)
+private fun assertEquals(expected: String, actual: String?) = check(expected == actual) { "Expected $expected, received $actual" }
+private fun assertNull(value: String?) = check(value == null)
 
 class ReaderCleanupTest {
     fun hinduNavigationAndStandfirst() {
