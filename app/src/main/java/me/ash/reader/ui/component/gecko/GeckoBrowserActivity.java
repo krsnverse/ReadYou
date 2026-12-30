@@ -143,13 +143,15 @@ public final class GeckoBrowserActivity extends ComponentActivity {
         String first = Uri.parse(a).getHost();
         String second = Uri.parse(b).getHost();
         if (first == null || second == null) return false;
-        if (("medium.com".equalsIgnoreCase(first) || first.toLowerCase(Locale.ROOT).endsWith(".medium.com"))
-                && "freedium-mirror.cfd".equalsIgnoreCase(second) && "https".equalsIgnoreCase(Uri.parse(b).getScheme())) {
-            String slug = Uri.parse(a).getLastPathSegment();
-            String target = Uri.parse(b).getLastPathSegment();
-            if (slug == null || target == null) return false;
-            String id = slug.substring(slug.lastIndexOf('-') + 1);
-            return id.matches("[0-9a-fA-F]{10,16}") && (target.equals(id) || target.endsWith("-" + id));
+        if ("freedium-mirror.cfd".equalsIgnoreCase(second) && "https".equalsIgnoreCase(Uri.parse(b).getScheme())) {
+            // Compare the post identifier even for custom publication domains and wrapped URLs.
+            java.util.regex.Pattern post = java.util.regex.Pattern.compile("(?i)(?:/|-)([a-f0-9]{12})(?=[/?#&]|$)");
+            java.util.regex.Matcher source = post.matcher(String.valueOf(Uri.parse(a).getPath()));
+            java.util.regex.Matcher destination = post.matcher(Uri.decode(b));
+            String id = null;
+            while (source.find()) id = source.group(1);
+            while (destination.find()) if (destination.group(1).equalsIgnoreCase(id)) return true;
+            return false;
         }
         Uri original = Uri.parse(a);
         Uri current = Uri.parse(b);
@@ -191,7 +193,7 @@ public final class GeckoBrowserActivity extends ComponentActivity {
         }
         if (articlePort == null || !samePage(chrome.getUrl(), articlePort.sender.url)) {
             if (++attempts < 24) handler.postDelayed(retry, 350);
-            else Toast.makeText(this, "Reader connection unavailable. The web article remains open.", Toast.LENGTH_LONG).show();
+            else Toast.makeText(this, articlePort == null ? "Reader script did not connect (R1)" : "Reader page changed (R2)", Toast.LENGTH_LONG).show();
             return;
         }
         captureToken = UUID.randomUUID().toString();
