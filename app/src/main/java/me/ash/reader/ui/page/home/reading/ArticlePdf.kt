@@ -38,7 +38,8 @@ internal suspend fun shareArticlePdf(
             val folder = File(dir, java.util.UUID.randomUUID().toString()).apply { mkdirs() }
             val name = title.replace(Regex("[^\\p{L}\\p{N} -]"), "").take(60).trim().ifBlank { "Article" }
             val out = File(folder, "$name.pdf")
-            PdfDocument().use { pdf ->
+            val pdf = PdfDocument()
+            try {
                 val writer = ArticlePages(pdf)
                 try {
                     writer.text(source, "source")
@@ -48,7 +49,7 @@ internal suspend fun shareArticlePdf(
                     if (!url.isNullOrBlank()) writer.text(url.substringBefore('?').substringBefore('#'), "meta")
                 } finally { writer.finish() }
                 out.outputStream().buffered().use { pdf.writeTo(it) }
-            }
+            } finally { pdf.close() }
             out
         }
         val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
