@@ -259,7 +259,7 @@ public final class GeckoBrowserActivity extends ComponentActivity {
                         String html = org.jsoup.Jsoup.clean(source, safe);
                         int length = org.jsoup.Jsoup.parseBodyFragment(html).text().length();
 
-                                    if(length<300 || html.length()>180000) done(null,"Incomplete article");
+                                    if((length<240 && !result.optBoolean("video")) || html.length()>180000) done(null,"Incomplete article");
                                     else done(html,"Gecko · "+Uri.parse(page).getHost()+" · "+length+" characters");
                                 }
                             });
@@ -371,7 +371,7 @@ public final class GeckoBrowserActivity extends ComponentActivity {
                             .addAttributes("td","colspan","rowspan").addAttributes("th","colspan","rowspan");
                         String html = org.jsoup.Jsoup.clean(source, safe);
                         int length = org.jsoup.Jsoup.parseBodyFragment(html).text().length();
-                        if (length < 300 || html.length() == 0 || html.length() > 180000) {
+                        if ((length < 240 && !result.optBoolean("video")) || html.length() == 0 || html.length() > 180000) {
                             Toast.makeText(GeckoBrowserActivity.this, "No readable article, or the article is too large.", Toast.LENGTH_LONG).show();
                             return;
                         }

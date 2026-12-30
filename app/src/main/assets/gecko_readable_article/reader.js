@@ -17,22 +17,43 @@
   }
   function capture() {
     // Only material that the current publisher page displays as an article.
-    const pageText = (document.body?.innerText || "").slice(0, 200000);
-    if (/to continue reading, become a subscriber|subscribe to (unlock|continue reading|read (the full|this))|sign in to (continue|read the full)|already a subscriber|subscription required|this article is (for subscribers|behind a paywall)/i.test(pageText) ||
-        Array.from(document.querySelectorAll("dialog[open], [aria-modal=true]")).some(visible)) {
-      return {error:"The page asks for access or has an open dialog. Sign in and open the article first."};
+    function imageURL(img) {
+      const set = img.dataset?.srcset || img.srcset || img.closest?.('picture')?.querySelector('source[srcset]')?.srcset || '';
+      const choices = set.split(',').map(x=>x.trim().split(/\s+/)).sort((a,b)=>parseFloat(b[1])-parseFloat(a[1])).map(x=>x[0]);
+      for(const value of [img.dataset?.original,img.dataset?.lazySrc,img.dataset?.src,img.getAttribute('data-lazy'),img.getAttribute('data-original-src'),...choices,img.currentSrc,img.getAttribute('src')]){
+        if(!value || /placeholder|blank\.gif|spacer\.|default[-_]image|transparent\.|\/logo[.-]|loading\.gif|advertisement/i.test(value))continue;
+        try {const u=new URL(value,document.baseURI); if(u.protocol==='https:'&&!u.username&&!u.password)return u.href;}catch(_){}
+      }
+      return '';
     }
     const player = Array.from(document.querySelectorAll('video, iframe[src*="player"], iframe[src*="youtube"]')).find(el=>visible(el)&&el.getBoundingClientRect().width>220);
-    if(player && (/\/videos?\//i.test(location.pathname) || !Array.from(document.querySelectorAll('article p,main p')).some(p=>p.innerText.length>160)))
-      return {error:"Video page · tap the headline to play",video:true};
+    const prose = [...document.querySelectorAll('article p,main p,[itemprop=articleBody] p')].filter(p=>visible(p)&&p.innerText.trim().length>90);
+    const videoPath=/\/videos?\//i.test(location.pathname)||document.querySelector('meta[property="og:type"]')?.content?.startsWith('video');
+    const playlist=[...document.links].filter(a=>/^\d{1,3}:\d\d$/.test(a.innerText.trim())).length>=3;
+    if(videoPath || ((player||playlist)&&prose.length<2)){
+      const link=document.createElement('a');link.href=location.href;link.textContent='▶ Watch video on '+location.hostname;
+      const card=document.createElement('div');
+      const poster=player?.poster||document.querySelector('meta[property="og:image"]')?.content;
+      if(/^https:\/\//.test(poster||'')){const pic=document.createElement('img');pic.src=poster;card.append(pic);}
+      const row=document.createElement('p');row.append(link);card.append(row);
+      return {video:true,html:card.innerHTML};
+    }
+    const blocked=/to continue reading, become a subscriber|subscribe to (unlock|continue reading|read (the full|this))|sign in to (continue|read the full)|subscription required|this article is behind a paywall/i;
+    if([...document.querySelectorAll('dialog[open],[aria-modal=true],form,[class*="paywall"]')].some(el=>visible(el)&&blocked.test(el.innerText)))
+      return {error:"Access prompt on page · open the globe to sign in."};
     const candidates = Array.from(document.querySelectorAll("article, [itemprop=articleBody], main, [role=main], .article-body, .field-name-body, .field--name-body, .story-content, .post-content, .article-content, .node-content, body"));
-    const noise = /^(?:a\s*\+\s*\|?\s*a\s*\|?\s*a\s*[-−]|listen to (?:this|the) article(?:\s*[\d: ]+)?|reader mode|download pdf version|share this article|advertisement|show all \d+ sections|download article|skip to content)$/i;
-    const ignored = 'nav,footer,aside,form,dialog,button,script,style,noscript,select,input,textarea,svg,[role=button],[role=navigation],[role=dialog],.ads,.advertisement,.comments,#comments,.social-share,.share-buttons,.font-size,.newsletter,.related-posts';
+    const noise = /^(?:a\s*\+\s*\|?\s*a\s*\|?\s*a\s*[-−]|listen to (?:this|the) article(?:\s*[\d: ]+)?|reader mode|download pdf version|share this article|advertisement|show all \d+ sections|download article|skip to content|download app|trending|gift a subscription|this article is for subscribers only[.]?)$/i;
+    const ignored = 'nav,footer,aside,form,dialog,button,script,style,noscript,select,input,textarea,svg,[role=button],[role=navigation],[role=dialog],.ads,.advertisement,.comments,#comments,.social-share,.share-buttons,.font-size,.related-posts,body>header,[role=menu],[role=banner],.breadcrumb,.breadcrumbs,.trending,.related-stories,.recommended,.donate,.support-us,.navigation,.nav-menu';
     function build(node, parent) {
       if(node.nodeType===3) {parent.append(node.data);return;}
-      if(node.nodeType!==1 || node.matches(ignored) || !visible(node)) return;
+      if(node.nodeType!==1 || node.matches(ignored) || !(node.localName==='img' && !node.hidden && getComputedStyle(node).display!=='none' && node.getAttribute('aria-hidden')!=='true') && !visible(node)) return;
       let tag=node.localName;
+      if (['ul','ol','div','section'].includes(tag) && node.children.length>=3 && !node.querySelector('table,blockquote,figure') && node.textContent.length<6000) {
+        const links=[...node.querySelectorAll('a')];
+        if(links.length>=4 && links.reduce((n,a)=>n+a.textContent.trim().length,0)>node.textContent.trim().length*.8 && !node.querySelector('sup'))return;
+      }
       if(tag==='h1') return;
+      if(tag==='a' && /^\d{1,3}:\d\d$/.test(node.textContent.trim()) && !node.closest('p'))return;
       if(tag==='math'){
         const span=document.createElement('code');
         span.textContent=node.getAttribute('alttext')||node.querySelector('annotation')?.textContent||node.innerText||node.textContent;
@@ -41,8 +62,9 @@
       if(tag==='a' && /download pdf|pdf version/i.test(node.textContent))return;
       if(node.textContent.length<140 && noise.test(node.textContent.trim())) return;
       if(tag==='img'){
-        const src=node.currentSrc||node.dataset.src||node.src;
-        if(!/^https:/.test(src)||node.width<90||/logo|banner|advertisement/i.test(src))return;
+        if(node.closest('a') && !node.closest('figure, picture') && node.closest('a').querySelector('h2,h3,h4'))return;
+        const src=imageURL(node);
+        if(!src || (node.naturalWidth>0 && node.naturalWidth<75 && !node.closest('figure,picture') && !node.dataset.src && !node.dataset.original))return;
         const img=document.createElement('img');img.src=src;img.alt=node.alt||'';parent.append(img);return;
       }
       if(tag==='video'||tag==='iframe'){
@@ -69,7 +91,18 @@
       const box=document.createElement('div');
       for(const n of root.childNodes) build(n,box);
       for(const n of box.querySelectorAll('p,h2,h3,h4,li'))if(noise.test(n.textContent.trim()))n.remove();
-      if(box.textContent.trim().length<300||box.querySelectorAll('p').length<2)continue;
+      const donation=/your support will ensure EPW|every contribution is valuable for our future|we rely on your support to continue|the EPW produces independent|EPW has never shied away|^support us$/i;
+      for(const n of box.querySelectorAll("p,h2,h3,h4,strong"))if(donation.test(n.textContent.trim()))n.remove();
+      if(donation.test(box.textContent)||blocked.test(box.textContent))continue;
+      const paras=[...box.querySelectorAll("p")].filter(p=>p.textContent.trim().length>55 && !/^\d+:\d+$/.test(p.textContent.trim()));
+      if(paras.length<2 && !paras.some(p=>p.textContent.trim().length>=300))continue;
+      if(paras.reduce((a,p)=>a+p.textContent.length,0)<240)continue;
+      const seen=new Set();
+      for(const img of box.querySelectorAll("img")){if(seen.has(img.src))img.remove();else seen.add(img.src);}
+      const hero=document.querySelector('meta[property="og:image"]')?.content;
+      if(!seen.size && hero && /^https:\/\//.test(hero)&&!/logo|placeholder|default[-_]image/i.test(hero)){
+        const img=document.createElement('img');img.src=hero;box.prepend(img);
+      }
       const pdf=Array.from(document.links).find(a=>visible(a)&&/^https:/.test(a.href)&&(/download pdf|pdf version/i.test(a.innerText)||/\.pdf($|\?)/i.test(a.href)));
       if(pdf){const link=document.createElement("a");link.href=pdf.href;link.textContent="Open original PDF";const p=document.createElement("p");p.append(link);box.append(p);}
       if(box.innerHTML.length>180000)return {error:'Article too large for reader transfer.'};
@@ -87,6 +120,8 @@
     port.onMessage.addListener(async message => {
     if (message.action !== "capture" || typeof message.token !== "string") return;
     try {
+      for(const img of [...document.images].slice(0,50))if(!img.closest('nav,footer,aside') && img.loading==='lazy')img.loading='eager';
+      await new Promise(resolve=>setTimeout(resolve,650));
       let previous = "";
       for (let pass = 0; pass < 6; pass++) {
         const result = capture();
