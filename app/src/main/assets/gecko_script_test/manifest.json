@@ -1,0 +1,22 @@
+{
+  "manifest_version": 2,
+  "name": "Read You Script Test",
+  "version": "1.0.0",
+  "description": "Demonstrates content script injection on the public example.org test page.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "script-test@readyou.local"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://example.org/*"
+      ],
+      "js": [
+        "test.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

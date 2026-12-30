@@ -21,6 +21,7 @@ import me.ash.reader.domain.model.general.Version
 import me.ash.reader.domain.model.general.toVersion
 import me.ash.reader.infrastructure.preference.OpenLinkPreference
 import me.ash.reader.infrastructure.preference.OpenLinkSpecificBrowserPreference
+import me.ash.reader.ui.component.gecko.GeckoBrowserActivity
 import java.io.File
 
 fun Context.restart() {
@@ -94,6 +95,10 @@ fun Context.openURL(
         val customTabsIntent = CustomTabsIntent.Builder().setShowTitle(true).build()
         try {
             when (openLink) {
+                OpenLinkPreference.GeckoBrowser -> {
+                    if (!GeckoBrowserActivity.open(this, url)) startActivity(intent)
+                }
+
                 OpenLinkPreference.AlwaysAsk -> {
                     val intents = packageManager.run {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

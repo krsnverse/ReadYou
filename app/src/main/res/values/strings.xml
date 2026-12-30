@@ -53,6 +53,13 @@
     <string name="all_parse_full_content_toast">Full content parsing of all articles in the \"%1$s\" group is allowed</string>
     <string name="all_deny_parse_full_content_toast">Full content parsing of all articles in the \"%1$s\" group is denied</string>
     <string name="open_in_browser">Open in browser</string>
+    <string name="open_in_gecko">Open in GeckoView</string>
+    <string name="gecko_browser">GeckoView browser</string>
+    <string name="gecko_back">Back</string>
+    <string name="gecko_reload">Reload</string>
+    <string name="gecko_script_test">Script test</string>
+    <string name="gecko_browser_error">Unable to start GeckoView.</string>
+    <string name="gecko_extension_error">Test extension could not be loaded.</string>
     <string name="all_open_in_browser_tips">Open all articles in the \"%1$s\" group using the default browser</string>
     <string name="all_open_in_browser_toast">Opening all articles in the \"%1$s\" group in the default browser is allowed</string>
     <string name="all_deny_open_in_browser_toast">Opening all articles in the \"%1$s\" group in the default browser is denied</string>

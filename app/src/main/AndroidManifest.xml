@@ -41,6 +41,11 @@
         android:theme="@style/Theme.Reader"
         android:usesCleartextTraffic="true">
         <activity
+            android:name=".ui.component.gecko.GeckoBrowserActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Reader"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
             android:name=".ui.widget.WidgetConfigActivity"
             android:exported="false"
             android:theme="@style/Theme.Reader">

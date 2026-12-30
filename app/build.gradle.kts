@@ -119,6 +119,11 @@ android {
 aboutLibraries { excludeFields = arrayOf("generated") }
 
 dependencies {
+    // Embedded Gecko browser (stable, pinned version)
+    implementation("org.mozilla.geckoview:geckoview:162.0.20261218144139")
+    // GeckoView brings an older Guava transitively through Media3.
+    implementation("com.google.guava:guava:33.7.2-android")
+
     // AboutLibraries
     implementation(libs.aboutlibraries.core)
     implementation(libs.aboutlibraries.compose)

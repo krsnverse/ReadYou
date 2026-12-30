@@ -22,6 +22,7 @@ sealed class OpenLinkPreference(val value: Int) : Preference() {
     object DefaultBrowser : OpenLinkPreference(3)
     object SpecificBrowser: OpenLinkPreference(4)
     object AlwaysAsk: OpenLinkPreference(5)
+    object GeckoBrowser : OpenLinkPreference(6)
 
     override fun put(context: Context, scope: CoroutineScope) {
         scope.launch {
@@ -40,12 +41,13 @@ sealed class OpenLinkPreference(val value: Int) : Preference() {
             DefaultBrowser -> context.getString(R.string.default_browser)
             SpecificBrowser -> context.getString(R.string.specific_browser)
             AlwaysAsk -> context.getString(R.string.always_ask)
+            GeckoBrowser -> context.getString(R.string.open_in_gecko)
         }
 
     companion object {
 
         val default = CustomTabs
-        val values = listOf(AutoPreferCustomTabs, AutoPreferDefaultBrowser, CustomTabs, DefaultBrowser, SpecificBrowser, AlwaysAsk)
+        val values = listOf(AutoPreferCustomTabs, AutoPreferDefaultBrowser, CustomTabs, DefaultBrowser, SpecificBrowser, AlwaysAsk, GeckoBrowser)
 
         fun fromPreferences(preferences: Preferences) =
             when (preferences[DataStoreKey.keys[openLink]?.key as Preferences.Key<Int>]) {
@@ -55,6 +57,7 @@ sealed class OpenLinkPreference(val value: Int) : Preference() {
                 3 -> DefaultBrowser
                 4 -> SpecificBrowser
                 5 -> AlwaysAsk
+                6 -> GeckoBrowser
                 else -> AutoPreferCustomTabs
             }
     }

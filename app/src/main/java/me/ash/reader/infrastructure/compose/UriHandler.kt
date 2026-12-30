@@ -16,6 +16,7 @@ import me.ash.reader.R
 import me.ash.reader.infrastructure.preference.LocalSettings
 import me.ash.reader.infrastructure.preference.OpenLinkPreference
 import me.ash.reader.infrastructure.preference.OpenLinkSpecificBrowserPreference
+import me.ash.reader.ui.component.gecko.GeckoBrowserActivity
 import me.ash.reader.ui.ext.getCustomTabsPackages
 import me.ash.reader.ui.ext.getDefaultBrowserInfo
 import me.ash.reader.ui.ext.showToast
@@ -46,6 +47,10 @@ internal class AppUriHandler(
                 val customTabsIntent = CustomTabsIntent.Builder().setShowTitle(true).build()
                 try {
                     when (openLink) {
+                        OpenLinkPreference.GeckoBrowser -> {
+                            if (!GeckoBrowserActivity.open(context, url)) startActivity(intent)
+                        }
+
                         OpenLinkPreference.AlwaysAsk -> {
                             val intents =
                                 packageManager
