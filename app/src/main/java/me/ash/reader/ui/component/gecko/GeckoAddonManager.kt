@@ -159,7 +159,7 @@ class GeckoAddonManager(
                                 file.delete()
                                 active {
                                     busy = false
-                                    Toast.makeText(activity, "Gecko rejected XPI: " + error.javaClass.simpleName, Toast.LENGTH_LONG).show()
+                                    Toast.makeText(activity, "Gecko rejected XPI: " + (error?.javaClass?.simpleName ?: "cancelled"), Toast.LENGTH_LONG).show()
                                 }
                             })
                         }.show()
