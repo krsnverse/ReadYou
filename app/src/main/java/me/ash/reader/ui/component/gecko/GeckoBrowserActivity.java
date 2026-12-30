@@ -143,6 +143,14 @@ public final class GeckoBrowserActivity extends ComponentActivity {
         String first = Uri.parse(a).getHost();
         String second = Uri.parse(b).getHost();
         if (first == null || second == null) return false;
+        if (("medium.com".equalsIgnoreCase(first) || first.toLowerCase(Locale.ROOT).endsWith(".medium.com"))
+                && "freedium-mirror.cfd".equalsIgnoreCase(second) && "https".equalsIgnoreCase(Uri.parse(b).getScheme())) {
+            String slug = Uri.parse(a).getLastPathSegment();
+            String target = Uri.parse(b).getLastPathSegment();
+            if (slug == null || target == null) return false;
+            String id = slug.substring(slug.lastIndexOf('-') + 1);
+            return id.matches("[0-9a-fA-F]{10,16}") && (target.equals(id) || target.endsWith("-" + id));
+        }
         Uri original = Uri.parse(a);
         Uri current = Uri.parse(b);
         if (!"https".equalsIgnoreCase(current.getScheme())) return false;
@@ -166,13 +174,24 @@ public final class GeckoBrowserActivity extends ComponentActivity {
                 Uri.parse(b).buildUpon().fragment(null).build());
     }
 
+    private boolean automatic;
+    private int attempts;
+    private final Runnable retry = this::tryCapture;
     private void requestArticle() {
+        automatic = false;
+        attempts = 0;
+        handler.removeCallbacks(retry);
+        tryCapture();
+    }
+    private void tryCapture() {
+        if (session == null || isFinishing() || captureToken != null) return;
         if (articleId == null || !samePublisher(originalUrl, chrome.getUrl())) {
             Toast.makeText(this, "Open the original publisher's article after signing in.", Toast.LENGTH_LONG).show();
             return;
         }
         if (articlePort == null || !samePage(chrome.getUrl(), articlePort.sender.url)) {
-            Toast.makeText(this, "Page is not ready. Reload it and try again.", Toast.LENGTH_LONG).show();
+            if (++attempts < 24) handler.postDelayed(retry, 350);
+            else Toast.makeText(this, "Reader connection unavailable. The web article remains open.", Toast.LENGTH_LONG).show();
             return;
         }
         captureToken = UUID.randomUUID().toString();
@@ -201,6 +220,10 @@ public final class GeckoBrowserActivity extends ComponentActivity {
                     return;
                 }
                 articlePort = port;
+                if (automatic) {
+                    handler.removeCallbacks(retry);
+                    handler.postDelayed(retry, 1800);
+                }
                 port.setDelegate(new WebExtension.PortDelegate() {
                     @Override public void onDisconnect(WebExtension.Port disconnected) {
                         if (articlePort == disconnected) { articlePort = null; captureToken = null; }
@@ -213,6 +236,7 @@ public final class GeckoBrowserActivity extends ComponentActivity {
                         if (!captureToken.equals(result.optString("token"))) return;
                         captureToken = null;
                         if (result.has("error")) {
+                            if (automatic && ++attempts < 4) { handler.postDelayed(retry, 1400); return; }
                             Toast.makeText(GeckoBrowserActivity.this, result.optString("error"), Toast.LENGTH_LONG).show();
                             return;
                         }
@@ -225,13 +249,19 @@ public final class GeckoBrowserActivity extends ComponentActivity {
                             if (entry == null) continue;
                             String value = entry.optString("text");
                             length += value.length();
-                            if (length > 90000) break;
+                            if (length > 150000) { html.setLength(0); break; }
+                            if ("img".equals(entry.optString("tag"))) {
+                                Uri image = Uri.parse(value);
+                                if ("https".equals(image.getScheme()) && image.getHost() != null && image.getUserInfo() == null)
+                                    html.append("<img src=\"").append(TextUtils.htmlEncode(value)).append("\">");
+                                continue;
+                            }
                             String tag = entry.optString("tag");
-                            if (!tag.matches("p|h2|h3|h4|blockquote")) tag = "p";
+                            if (!tag.matches("p|h2|h3|h4|blockquote|pre|em|strong")) tag = "p";
                             html.append("<").append(tag).append(">").append(TextUtils.htmlEncode(value))
                                     .append("</").append(tag).append(">");
                         }
-                        if (length < 500 || html.length() > 160000) {
+                        if (length < 300 || html.length() == 0 || html.length() > 180000) {
                             Toast.makeText(GeckoBrowserActivity.this, "No readable article, or the article is too large.", Toast.LENGTH_LONG).show();
                             return;
                         }
@@ -268,6 +298,7 @@ public final class GeckoBrowserActivity extends ComponentActivity {
         super.onCreate(savedInstanceState);
         filePicker = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(),
                 result -> completeFilePicker(result.getData(), result.getResultCode() == RESULT_OK));
+        automatic = getIntent().getBooleanExtra("auto_read", false);
         originalUrl = getIntent().getStringExtra(EXTRA_URL);
         articleId = getIntent().getStringExtra(EXTRA_ARTICLE_ID);
         currentUrl = savedInstanceState == null

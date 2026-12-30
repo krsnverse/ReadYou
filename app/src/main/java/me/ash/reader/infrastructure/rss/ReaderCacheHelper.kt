@@ -22,7 +22,7 @@ constructor(
     private val accountService: AccountService,
 ) {
     private val cacheDir = context.cacheDir.resolve("readability")
-    private val md = MessageDigest.getInstance("SHA-256")
+    private val md get() = MessageDigest.getInstance("SHA-256")
 
     private val currentCacheDir: File
         get() = cacheDir.resolve(accountService.getCurrentAccountId().toString())
@@ -33,6 +33,12 @@ constructor(
         val digest = md.digest(bytes)
         return digest.toHexString() + ".html"
     }
+
+    suspend fun saveBrowserCopy(id: String, html: String): Boolean =
+        writeContentToCache(html, "browser:$id")
+
+    suspend fun browserCopy(id: String): String? =
+        readFullContent("browser:$id").getOrNull()?.takeIf { it.isNotBlank() }
 
     private suspend fun writeContentToCache(content: String, articleId: String): Boolean {
         return withContext(ioDispatcher) {
@@ -102,6 +108,7 @@ constructor(
     suspend fun deleteCacheFor(articleId: String): Boolean {
         return withContext(ioDispatcher) {
             runCatching {
+                    currentCacheDir.resolve(getFileNameFor("browser:$articleId")).delete()
                     val file = currentCacheDir.resolve(getFileNameFor(articleId))
                     if (!file.exists()) return@runCatching false
                     return@runCatching file.delete()

@@ -296,7 +296,7 @@ fun ReadingPage(
                                                     val originalId = articleId
                                                     val sameArticle = originalLink != null && url.toUri().buildUpon().fragment(null).build() == originalLink.toUri().buildUpon().fragment(null).build()
                                                     if (sameArticle && originalId != null && originalId == readerState.articleId) {
-                                                        browserLauncher.launch(GeckoBrowserActivity.readerIntent(context, url, originalId))
+                                                        browserLauncher.launch(GeckoBrowserActivity.readerIntent(context, url, originalId).putExtra("auto_read", true))
                                                     } else {
                                                         GeckoBrowserActivity.open(context, url)
                                                     }

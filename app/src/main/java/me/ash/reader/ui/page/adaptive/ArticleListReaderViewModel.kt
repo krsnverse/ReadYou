@@ -322,6 +322,7 @@ constructor(
 
     fun renderBrowserContent(articleId: String, html: String) {
         if (_readerState.value.articleId != articleId || html.isBlank()) return
+        applicationScope.launch(ioDispatcher) { readerCacheHelper.saveBrowserCopy(articleId, html) }
         fullContentJob?.cancel()
         _readerState.update {
             if (it.articleId == articleId) it.copy(content = ReaderState.FullContent(html)) else it
@@ -335,6 +336,7 @@ constructor(
     }
 
     suspend fun ReaderState.renderContent(articleWithFeed: ArticleWithFeed): ReaderState {
+        readerCacheHelper.browserCopy(articleWithFeed.article.id)?.let { return copy(content = ReaderState.FullContent(it)) }
         val contentState =
             if (articleWithFeed.feed.isFullContent) {
                 val fullContent =
@@ -362,6 +364,10 @@ constructor(
         val article = currentArticle ?: return
         fullContentJob?.cancel()
         val fetchJob = viewModelScope.launch {
+            readerCacheHelper.browserCopy(article.id)?.let { saved ->
+                _readerState.update { if (it.articleId == article.id) it.copy(content = ReaderState.FullContent(saved)) else it }
+                return@launch
+            }
             readerCacheHelper.readOrFetchFullContent(article)
                 .onSuccess { content ->
                     coroutineContext.ensureActive()
