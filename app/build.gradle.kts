@@ -106,7 +106,6 @@ android {
     }
     buildFeatures { buildConfig = true }
     packaging {
-        jniLibs.useLegacyPackaging = true
         resources.excludes.add("/META-INF/{AL2.0,LGPL2.1}")
         resources.excludes.add("rome-utils-*.jar")
     }
@@ -124,9 +123,6 @@ kotlin {
 aboutLibraries { excludeFields = arrayOf("generated") }
 
 dependencies {
-    implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
-    implementation("androidx.media3:media3-exoplayer-hls:1.8.0")
-    implementation("androidx.media3:media3-ui:1.8.0")
     implementation("org.jsoup:jsoup:1.18.3")
     // Embedded Gecko browser (stable, pinned version)
     implementation("org.mozilla.geckoview:geckoview:162.0.20261218144139")

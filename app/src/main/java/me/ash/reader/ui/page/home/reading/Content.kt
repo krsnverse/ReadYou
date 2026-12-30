@@ -51,8 +51,8 @@ fun Content(
     onOpenLink: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
-    val displayHtml = androidx.compose.runtime.remember(content, author, link) {
-        cleanReadingHtml(content, author, link, feedName)
+    val displayHtml = androidx.compose.runtime.remember(content, author, link, feedName, title) {
+        cleanReadingHtml(content, author, link, feedName, title)
     }
     val subheadUpperCase = LocalReadingSubheadUpperCase.current
     val renderer = LocalReadingRenderer.current

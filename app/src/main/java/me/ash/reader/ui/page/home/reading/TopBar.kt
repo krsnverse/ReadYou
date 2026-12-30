@@ -64,6 +64,7 @@ fun TopBar(
     onClick: (() -> Unit)? = null,
     onNavButtonClick: (NavigationAction) -> Unit = {},
     onOpenBrowser: ((String) -> Unit)? = null,
+    onSharePdf: (() -> Unit)? = null,
     onNavigateToStylePage: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -146,13 +147,31 @@ fun TopBar(
                         ) {
                             onNavigateToStylePage()
                         }
-                        FeedbackIconButton(
-                            modifier = Modifier.size(20.dp),
-                            imageVector = Icons.Outlined.Share,
-                            contentDescription = stringResource(R.string.share),
-                            tint = MaterialTheme.colorScheme.onSurface,
-                        ) {
-                            sharedContent.share(context, title, link)
+                        androidx.compose.foundation.layout.Box {
+                            val menu = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+                            FeedbackIconButton(
+                                modifier = Modifier.size(20.dp),
+                                imageVector = Icons.Outlined.Share,
+                                contentDescription = stringResource(R.string.share),
+                                tint = MaterialTheme.colorScheme.onSurface,
+                            ) { menu.value = true }
+                            androidx.compose.material3.DropdownMenu(
+                                expanded = menu.value,
+                                onDismissRequest = { menu.value = false },
+                            ) {
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { androidx.compose.material3.Text("Share link") },
+                                    onClick = {
+                                        menu.value = false
+                                        sharedContent.share(context, title, link)
+                                    },
+                                )
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { androidx.compose.material3.Text("Share as PDF") },
+                                    enabled = onSharePdf != null,
+                                    onClick = { menu.value = false; onSharePdf?.invoke() },
+                                )
+                            }
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),

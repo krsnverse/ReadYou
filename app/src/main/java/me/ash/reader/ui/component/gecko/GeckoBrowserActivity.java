@@ -245,7 +245,6 @@ public final class GeckoBrowserActivity extends ComponentActivity {
                                     if(!token.equals(result.optString("token"))) return;
                                     token=null;
                                     if(result.has("error")){
-                                        if(result.optBoolean("video")) {done(null,result.optString("error"));return;}
                                         if(++tries<3) timer.postDelayed(()->read(port),1400);
                                         else done(null,result.optString("error"));
                                         return;
@@ -260,7 +259,7 @@ public final class GeckoBrowserActivity extends ComponentActivity {
                         String html = org.jsoup.Jsoup.clean(source, safe);
                         int length = org.jsoup.Jsoup.parseBodyFragment(html).text().length();
 
-                                    if((length<240 && !result.optBoolean("video")) || html.length()>180000) done(null,"Incomplete article");
+                                    if((length<240) || html.length()>180000) done(null,"Incomplete article");
                                     else done(html,"Gecko · "+Uri.parse(page).getHost()+" · "+length+" characters");
                                 }
                             });
@@ -354,7 +353,6 @@ public final class GeckoBrowserActivity extends ComponentActivity {
                         JSONObject result = (JSONObject) message;
                         if (!captureToken.equals(result.optString("token"))) return;
                         captureToken = null;
-                        if (result.optBoolean("video")) { automatic = false; return; }
                         if (result.has("error")) {
                             if (automatic && ++attempts < 4) { handler.postDelayed(retry, 1400); return; }
                             Toast.makeText(GeckoBrowserActivity.this, result.optString("error"), Toast.LENGTH_LONG).show();
@@ -372,7 +370,7 @@ public final class GeckoBrowserActivity extends ComponentActivity {
                             .addAttributes("td","colspan","rowspan").addAttributes("th","colspan","rowspan");
                         String html = org.jsoup.Jsoup.clean(source, safe);
                         int length = org.jsoup.Jsoup.parseBodyFragment(html).text().length();
-                        if ((length < 240 && !result.optBoolean("video")) || html.length() == 0 || html.length() > 180000) {
+                        if ((length < 240) || html.length() == 0 || html.length() > 180000) {
                             Toast.makeText(GeckoBrowserActivity.this, "No readable article, or the article is too large.", Toast.LENGTH_LONG).show();
                             return;
                         }

@@ -89,7 +89,7 @@ fun ReadingPage(
         }
         if (spoken != null) viewModel.textToSpeechManager.readRendered(spoken)
         else viewModel.textToSpeechManager.readHtml(cleanReadingHtml(
-            readerState.content.text.orEmpty(), readerState.author, readerState.link, readerState.feedName
+            readerState.content.text.orEmpty(), readerState.author, readerState.link, readerState.feedName, readerState.title
         ))
     }
     val boldCharacters = LocalReadingBoldCharacters.current
@@ -161,6 +161,14 @@ fun ReadingPage(
                     if (background != null) androidx.compose.material3.LinearProgressIndicator()
                     TopBar(
                         isShow = isShowToolBar,
+                        onSharePdf = if (readerState.content.text.isNullOrBlank()) null else ({
+                            coroutineScope.launch {
+                                shareArticlePdf(context, readerState.title.orEmpty(), readerState.feedName,
+                                    readerState.author, readerState.link, readerState.publishedDate,
+                                    readerState.content.text.orEmpty())
+                            }
+                            Unit
+                        }),
                         isScrolled = showTopDivider,
                         title = readerState.title,
                         link = readerState.link,
@@ -338,29 +346,7 @@ fun ReadingPage(
                                             onOpenLink = { url ->
                                                 // Headline and exact original article links retain the native-reader result path.
                                                 // Other HTTP(S) links still open Gecko, but cannot replace this article's content.
-                                                val youtube = youtubeWatchUrl(url)
-                                                if (youtube != null) {
-                                                    coroutineScope.launch { resolveYoutube(context, youtube) }
-                                                } else if (url.startsWith("https://") && url.toUri().path.orEmpty().lowercase().let { it.endsWith(".mp4") || it.endsWith(".webm") || it.endsWith(".mp3") || it.endsWith(".m3u8") }) {
-                                                    if (url.toUri().path.orEmpty().endsWith(".m3u8", true)) playReaderMedia(context,url)
-                                                    else android.app.AlertDialog.Builder(context)
-                                                        .setTitle("Media")
-                                                        .setItems(arrayOf("Play here", "Open in GeckoView", "Download", "Open with…")) { _, action ->
-                                                            runCatching {
-                                                                when (action) {
-                                                                    0 -> playReaderMedia(context, url)
-                                                                    1 -> GeckoBrowserActivity.open(context,url)
-                                                                    2 -> {
-                                                                        val manager = context.getSystemService(android.app.DownloadManager::class.java)
-                                                                        manager!!.enqueue(android.app.DownloadManager.Request(url.toUri())
-                                                                            .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                                                                            .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, "ReadYou-" + System.currentTimeMillis() + "." + url.toUri().path.orEmpty().substringAfterLast('.')))
-                                                                    }
-                                                                    else -> context.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_VIEW,url.toUri()), "Open with"))
-                                                                }
-                                                            }.onFailure { android.widget.Toast.makeText(context,"Media action unavailable",android.widget.Toast.LENGTH_SHORT).show() }
-                                                        }.show()
-                                                } else if (GeckoBrowserActivity.isWebUrl(url)) {
+                                                if (GeckoBrowserActivity.isWebUrl(url)) {
                                                     val originalLink = link
                                                     val originalId = articleId
                                                     val sameArticle = originalLink != null && url.toUri().buildUpon().fragment(null).build() == originalLink.toUri().buildUpon().fragment(null).build()
@@ -466,68 +452,4 @@ fun ReadingPage(
     }
 }
 
-
-private fun externalVideo(context: android.content.Context, url: String) {
-    runCatching {
-        context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, url.toUri()))
-    }.onFailure { GeckoBrowserActivity.open(context, url) }
-}
-
-private suspend fun resolveYoutube(context: android.content.Context, watch: String) {
-    val id = java.util.UUID.randomUUID().toString()
-    val engine = com.yausername.youtubedl_android.YoutubeDL
-    val job = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
-    val loading = android.app.AlertDialog.Builder(context).setMessage("Finding a playable stream…")
-        .setNegativeButton("Cancel") { _, _ -> job?.cancel() }
-        .setPositiveButton("Open YouTube") { _, _ -> job?.cancel(); externalVideo(context, watch) }
-        .setOnCancelListener { job?.cancel() }.show()
-    val worker = java.util.concurrent.Executors.newSingleThreadScheduledExecutor()
-    try {
-        val direct = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching {
-                engine.init(context.applicationContext)
-                val request = com.yausername.youtubedl_android.YoutubeDLRequest(watch)
-                request.addOption("--no-playlist")
-                request.addOption("--socket-timeout", "8")
-                request.addOption("--retries", "1")
-                request.addOption("-f", "best[height<=720][ext=mp4]/best[height<=720]/best")
-                request.addOption("--get-url")
-                worker.schedule({ engine.destroyProcessById(id); Unit }, 22, java.util.concurrent.TimeUnit.SECONDS)
-                engine.execute(request, id).out.lineSequence().firstOrNull { line ->
-                    val uri = line.toUri()
-                    uri.scheme == "https" && uri.host?.endsWith(".googlevideo.com") == true
-                }
-            }.getOrNull()
-        }
-        if (direct == null) externalVideo(context, watch) else playReaderMedia(context, direct, watch)
-    } finally {
-        worker.shutdownNow()
-        loading.dismiss()
-    }
-}
-
-private fun playReaderMedia(context: android.content.Context, url: String, fallback: String = url) {
-    val player = androidx.media3.exoplayer.ExoPlayer.Builder(context).build()
-    val view = androidx.media3.ui.PlayerView(context)
-    view.player = player
-    view.minimumHeight = (context.resources.displayMetrics.widthPixels * 0.55).toInt()
-    val dialog = android.app.AlertDialog.Builder(context)
-        .setView(view)
-        .setNegativeButton("Close", null)
-        .setPositiveButton("Open externally") { _, _ -> externalVideo(context, fallback) }
-        .create()
-    dialog.setOnDismissListener { view.player = null; player.release() }
-    player.addListener(object : androidx.media3.common.Player.Listener {
-        override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-            if (dialog.isShowing) {
-                dialog.dismiss()
-                externalVideo(context, fallback)
-            }
-        }
-    })
-    dialog.show()
-    player.setMediaItem(androidx.media3.common.MediaItem.fromUri(url))
-    player.prepare()
-    player.playWhenReady = true
-}
 

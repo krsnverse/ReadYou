@@ -1,11 +1,57 @@
 package me.ash.reader.ui.page.home.reading
 
 // Clean the display copy only. Cached originals remain available.
-internal fun cleanReadingHtml(html: String, author: String?, url: String?, source: String = ""): String {
+internal fun cleanReadingHtml(html: String, author: String?, url: String?, source: String = "", title: String? = null): String {
     if ('<' !in html) return html
     val doc = org.jsoup.Jsoup.parseBodyFragment(html)
     doc.outputSettings().prettyPrint(false)
     val body = doc.body()
+    fun key(value: String) = value.lowercase().replace(Regex("""[^\p{L}\p{N}]"""), "")
+    val headline = key(title.orEmpty())
+    val credits = author.orEmpty().split(Regex("""(?i)\s+and\s+|[,;&]"""))
+        .map { key(it) }.filter { it.length >= 6 && it != "thehindu" }
+    val portrait = Regex("""(?i)avatar|head[-_ ]?shot|author[-_ ]?(?:photo|image|pic)|byline|profile[-_ ]?(?:pic|photo)|/authors?/|/by/|/staff/|/contributors?/""")
+    if (body.text().matches(Regex("""(?i)▶\s*(watch|play) video(?: on \S+)?"""))) return ""
+    body.select("video,iframe,source[type^=video],.video-player").remove()
+    for (img in body.select("img").toList()) {
+        if (img.closest("table,math,figure:has(figcaption)") != null) continue
+        val src = img.attr("src").substringBefore('?')
+        val alt = key(img.attr("alt"))
+        val profile = img.closest("[rel=author],[itemprop=author],.byline,.avatar,.author-photo,a[href*=/author/],a[href*=/by/]")
+        val identified = credits.any { it == alt || key(src.substringAfterLast('/')).contains(it) }
+        val next = img.nextElementSibling() ?: img.parent()?.nextElementSibling()
+        val adjacent = next != null && next.text().startsWith("By ",true) && next.text().length < 240
+        val small = (img.attr("width").toIntOrNull() ?: 999) in 1..120
+        if (profile != null || portrait.containsMatchIn(src + " " + img.className() + " " + img.attr("alt")) ||
+            identified || (adjacent && small)) img.remove()
+    }
+    // Byline strips can survive older extraction as adjacent unlabelled portraits.
+    for (line in body.select("p,div,strong").toList()) {
+        if (!line.text().startsWith("By ",true) || line.text().length > 240) continue
+        var prev = line.previousElementSibling()
+        val strip = mutableListOf<org.jsoup.nodes.Element>()
+        while (prev != null && prev.text().isBlank() && prev.tagName() in listOf("img","p","a","span") &&
+            prev.selectFirst("img") != null && prev.selectFirst("figure,table,math") == null) {
+            strip.add(prev)
+            prev = prev.previousElementSibling()
+        }
+        if (strip.sumOf { it.select("img").size } >= 2) strip.forEach { it.remove() }
+    }
+    val prompts = Regex("""(?i)^(?:join (?:the )?conversation|share your thoughts in the comments|be respectful\s*[·•|—-]\s*(?:toi\s+)?community guidelines|(?:▶\s*)?(?:watch|play) video(?: on \S+)?|by\s*:|date\s*:)[.!]?$""")
+    for (block in body.select("h1,h2,h3,h4,p,div,span,a,strong,b,li").toList()) {
+        if (block.children().any { it.tagName() in listOf("div","p","h1","h2","h3","ul","ol") } ||
+            block.selectFirst("img,table,figure,math") != null || block.closest("pre,blockquote,table") != null) continue
+        val value = block.text().trim()
+        if (headline.length >= 8 && key(value) == headline) {
+            val before = block.previousElementSibling()
+            if (before != null && before.text().lowercase() in setOf("report","nl interview","newsletter","opinion") &&
+                before.selectFirst("img") == null) before.remove()
+            block.remove()
+        } else if (prompts.matches(value)) block.remove()
+    }
+    for (node in body.textNodes().toList()) {
+        if (prompts.matches(node.text().trim()) || headline.length >= 8 && key(node.text()) == headline) node.remove()
+    }
     val promo = Regex("""^(?:for the latest news.{0,300}download (?:the )?hindustan times app|take (?:the )?aiq test\b|you can use ai every day\b|you use ai every day\b)""", RegexOption.IGNORE_CASE)
     val heading = Regex("""^(recommended stories|also read|you may also like|explore more|related stories|recommended for you)\s*[:|–—-]?$""", RegexOption.IGNORE_CASE)
     fun names(s: String) = s.lowercase().replace(Regex("""^by\s+|\band\b|[^\p{L}\p{N}]"""), "")
@@ -112,8 +158,8 @@ internal fun cleanReadingHtml(html: String, author: String?, url: String?, sourc
     }
     for (a in body.select("a").toList()) {
         val href = a.attr("href").substringBefore('?').lowercase()
-        if (a.text().startsWith("▶") || a.text().equals("Open original PDF", true) ||
-            listOf(".pdf",".mp4",".webm",".m3u8",".mp3").any { href.endsWith(it) }) continue
+        if (a.text().equals("Open original PDF", true) ||
+            href.endsWith(".pdf")) continue
         a.select("b,strong").toList().forEach { it.unwrap() }
         val parent = a.parent()
         if (parent != null && parent.tagName() in listOf("b","strong") && parent.text() == a.text()) parent.unwrap()
@@ -125,18 +171,3 @@ internal fun cleanReadingHtml(html: String, author: String?, url: String?, sourc
     return body.html()
 }
 
-internal fun youtubeWatchUrl(url: String): String? {
-    val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return null
-    if (uri.scheme !in listOf("http","https")) return null
-    val host = uri.host?.lowercase()?.removePrefix("www.") ?: return null
-    val path = uri.path.orEmpty().trim('/').split('/')
-    val id = when {
-        host == "youtu.be" -> path.firstOrNull()
-        host !in setOf("youtube.com","youtube-nocookie.com","m.youtube.com","music.youtube.com") -> null
-        path.first() in listOf("embed","shorts","live","v") -> path.getOrNull(1)
-        path.first() == "watch" -> uri.query?.split('&')?.firstOrNull { it.startsWith("v=") }?.drop(2)
-        else -> null
-    } ?: return null
-    if (!id.matches(Regex("[a-zA-Z0-9_-]{11}"))) return null
-    return "https://www.youtube.com/watch?v=" + id
-}

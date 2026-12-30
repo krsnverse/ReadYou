@@ -74,30 +74,6 @@
       }
       return '';
     }
-    function mediaSource(el) {
-      if (!el) return '';
-      const candidates=[el.currentSrc,el.src,el.dataset.src,...Array.from(el.querySelectorAll("source"),s=>s.src)];
-      return candidates.find(x=>/^https:\/\/[^?#]+\.(?:mp4|m3u8|webm)(?:[?#]|$)/i.test(x)) ||
-             candidates.find(x=>/^https:\/\//i.test(x)) || '';
-    }
-    const player = Array.from(document.querySelectorAll('video, iframe[src*="player"], iframe[src*="youtube"]')).find(el=>visible(el)&&el.getBoundingClientRect().width>220);
-    const prose = [...document.querySelectorAll('article p,main p,[itemprop=articleBody] p')].filter(p=>visible(p)&&p.innerText.trim().length>90);
-    const videoPath=/\/videos?\//i.test(location.pathname)||document.querySelector('meta[property="og:type"]')?.content?.startsWith('video');
-    const playlist=[...document.links].filter(a=>/^\d{1,3}:\d\d$/.test(a.innerText.trim())).length>=3;
-    if(videoPath || ((player||playlist)&&prose.length<2)){
-      const link=document.createElement('a');link.href=location.href;link.textContent='▶ Watch video on '+location.hostname;
-      const direct=mediaSource(player) || document.querySelector('meta[property="og:video:secure_url"],meta[property="og:video"]')?.content;
-      if(/^https:\/\/[^?#]+\.(?:mp4|webm|m3u8)(?:[?#]|$)/i.test(direct||'')){
-        link.href=direct;link.textContent='▶ Play video';
-      }else if(/^https:\/\/(?:www\.)?youtube(?:-nocookie)?\.com\/embed\//i.test(direct||'')){
-        link.href=direct;link.textContent='▶ Watch video';
-      }
-      const card=document.createElement('div');
-      const poster=player?.poster||document.querySelector('meta[property="og:image"]')?.content;
-      if(/^https:\/\//.test(poster||'')){const pic=document.createElement('img');pic.src=poster;card.append(pic);}
-      const row=document.createElement('p');row.append(link);card.append(row);
-      return {video:true,html:card.innerHTML};
-    }
     const blocked=/to continue reading, become a subscriber|subscribe to (unlock|continue reading|read (the full|this))|sign in to (continue|read the full)|subscription required|this article is behind a paywall/i;
     if([...document.querySelectorAll('dialog[open],[aria-modal=true],form,[class*="paywall"]')].some(el=>visible(el)&&blocked.test(el.innerText)))
       return {error:"Access prompt on page · open the globe to sign in."};
@@ -129,6 +105,14 @@
       if(tag==='img'){
         if(node.closest('a') && !node.closest('figure, picture') && node.closest('a').querySelector('h2,h3,h4'))return;
         const src=imageURL(node);
+        const box=node.getBoundingClientRect();
+        const portrait=/avatar|head[-_ ]?shot|author[-_ ]?(photo|image|pic)|byline|profile[-_ ]?(pic|photo)|\/staff\/|\/authors?\//i;
+        const area=node.closest('[rel=author],[itemprop=author],a[href*="/author/"],a[href*="/by/"],[class*="byline" i],[class*="avatar" i],[class*="author-photo" i]');
+        const tinySquare=box.width>0 && box.width<=128 && Math.abs(box.width-box.height)<8;
+        if(!node.closest('table,math,figure:has(figcaption)') &&
+           (area || portrait.test([node.className,node.alt,src].join(' ')) ||
+            (tinySquare && (parseFloat(getComputedStyle(node).borderTopLeftRadius)>=25 ||
+             /^by\s/i.test(words(node.parentElement?.parentElement||node))))))return;
         if(!node.closest('figure,table,math,sup,sub') && !/equation|chart|graph|formula|diagram|map\b/i.test(node.alt+' '+src)){
           const w=node.getBoundingClientRect().width;
           if(/add toi as preferred|gadgets now logo|^gadgets now\s+https|add-toi|preferred_source|preferred[-_]source|gadgetsnow[-_]logo|author[-_]avatar/i.test(node.alt+' '+src) ||
@@ -137,12 +121,7 @@
         if(!src || (node.naturalWidth>0 && node.naturalWidth<75 && !node.alt && !node.closest('figure,picture,table,math,sup,sub,p') && !node.dataset.src && !node.dataset.original))return;
         const img=document.createElement('img');img.src=src;img.alt=node.alt||'';parent.append(img);return;
       }
-      if(tag==='video'||tag==='iframe'){
-        const src=mediaSource(node);
-        if(tag==='iframe'&&!/youtube|vimeo|video|player/i.test(src||''))return;
-        const link=document.createElement('a');link.href=/^https:/.test(src)?src:location.href;
-        link.textContent='▶ Watch video';const p=document.createElement('p');p.append(link);parent.append(p);return;
-      }
+      if(tag==='video'||tag==='iframe')return;
       if(tag==='b') tag='strong';
       if(tag==='i') tag='em';
       if(!/^(p|br|hr|h[234]|blockquote|pre|code|em|strong|sub|sup|ul|ol|li|a|figure|figcaption|table|caption|thead|tbody|tfoot|tr|th|td)$/.test(tag))

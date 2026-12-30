@@ -5,16 +5,18 @@ fun main() {
         hinduNavigationAndStandfirst()
         newslaundry()
         unseenPublisher()
-        youtube()
+        bylines()
+        duplicateTitle()
+        conversation()
+        oldVideos()
         proseAndPromos()
     }
-    println("Five reader fixture checks passed")
+    println("Eight reader fixture checks passed")
 }
 
 private fun assertFalse(value: Boolean) = check(!value)
 private fun assertTrue(value: Boolean) = check(value)
 private fun assertEquals(expected: String, actual: String?) = check(expected == actual) { "Expected $expected, received $actual" }
-private fun assertNull(value: String?) = check(value == null)
 
 class ReaderCleanupTest {
     fun hinduNavigationAndStandfirst() {
@@ -39,8 +41,24 @@ class ReaderCleanupTest {
         assertTrue(content.contains("first paragraph") && content.contains("second paragraph") && content.contains("100"))
         assertFalse(content.contains("recommendation") || content.contains("AIQ"))
     }
-    fun youtube() {
-        assertEquals("https://www.youtube.com/watch?v=abcdefghijk", youtubeWatchUrl("https://www.youtube-nocookie.com/embed/abcdefghijk?rel=0"))
-        assertNull(youtubeWatchUrl("https://example.org/embed/abcdefghijk"))
+    fun bylines() {
+        val html = """<figure><img src="lead.jpg"><figcaption>Protest</figcaption></figure>
+            <p>Introduction</p><img src="henry-olsen.png"><img alt="Guest" src="/headshots/guest.jpg">
+            <img src="a.png"><img src="b.png"><p>By A and B</p><p>Story</p>"""
+        val text = cleanReadingHtml(html, "Henry Olsen", null)
+        assertTrue(text.contains("lead.jpg") && text.contains("Story"))
+        assertFalse(text.contains(".png") || text.contains("guest.jpg"))
+    }
+    fun duplicateTitle() {
+        val text = cleanReadingHtml("<p>Report</p><h2>At the heart of the TVS dispute: Equal heirs?</h2><p>By:</p><p>Actual story</p>", null,null,"Newslaundry","At the heart of the TVS dispute — Equal heirs")
+        assertEquals("<p>Actual story</p>", text)
+    }
+    fun conversation() {
+        val text = cleanReadingHtml("<p>Start</p><p>Join conversation</p><p>Share your thoughts in the comments</p><p>Be respectful · TOI community guidelines</p><p>Finish</p>", null,null)
+        assertEquals("<p>Start</p><p>Finish</p>",text)
+    }
+    fun oldVideos() {
+        val text = cleanReadingHtml("<p>Story</p><p><a href='/video'>▶ Watch video on www.example.org</a></p><iframe src='video'></iframe>",null,null)
+        assertEquals("<p>Story</p>",text)
     }
 }
