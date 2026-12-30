@@ -74,15 +74,23 @@
       }
       return '';
     }
+    function mediaSource(el) {
+      if (!el) return '';
+      const candidates=[el.currentSrc,el.src,el.dataset.src,...Array.from(el.querySelectorAll("source"),s=>s.src)];
+      return candidates.find(x=>/^https:\/\/[^?#]+\.(?:mp4|m3u8|webm)(?:[?#]|$)/i.test(x)) ||
+             candidates.find(x=>/^https:\/\//i.test(x)) || '';
+    }
     const player = Array.from(document.querySelectorAll('video, iframe[src*="player"], iframe[src*="youtube"]')).find(el=>visible(el)&&el.getBoundingClientRect().width>220);
     const prose = [...document.querySelectorAll('article p,main p,[itemprop=articleBody] p')].filter(p=>visible(p)&&p.innerText.trim().length>90);
     const videoPath=/\/videos?\//i.test(location.pathname)||document.querySelector('meta[property="og:type"]')?.content?.startsWith('video');
     const playlist=[...document.links].filter(a=>/^\d{1,3}:\d\d$/.test(a.innerText.trim())).length>=3;
     if(videoPath || ((player||playlist)&&prose.length<2)){
       const link=document.createElement('a');link.href=location.href;link.textContent='▶ Watch video on '+location.hostname;
-      const direct=player?.currentSrc||player?.src||player?.querySelector('source')?.src;
+      const direct=mediaSource(player) || document.querySelector('meta[property="og:video:secure_url"],meta[property="og:video"]')?.content;
       if(/^https:\/\/[^?#]+\.(?:mp4|webm|m3u8)(?:[?#]|$)/i.test(direct||'')){
         link.href=direct;link.textContent='▶ Play video';
+      }else if(/^https:\/\/(?:www\.)?youtube(?:-nocookie)?\.com\/embed\//i.test(direct||'')){
+        link.href=direct;link.textContent='▶ Watch video';
       }
       const card=document.createElement('div');
       const poster=player?.poster||document.querySelector('meta[property="og:image"]')?.content;
@@ -130,7 +138,7 @@
         const img=document.createElement('img');img.src=src;img.alt=node.alt||'';parent.append(img);return;
       }
       if(tag==='video'||tag==='iframe'){
-        const src=node.currentSrc||node.src||node.querySelector('source')?.src;
+        const src=mediaSource(node);
         if(tag==='iframe'&&!/youtube|vimeo|video|player/i.test(src||''))return;
         const link=document.createElement('a');link.href=/^https:/.test(src)?src:location.href;
         link.textContent='▶ Watch video';const p=document.createElement('p');p.append(link);parent.append(p);return;

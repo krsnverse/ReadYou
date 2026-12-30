@@ -340,11 +340,10 @@ fun ReadingPage(
                                                 // Other HTTP(S) links still open Gecko, but cannot replace this article's content.
                                                 val youtube = youtubeWatchUrl(url)
                                                 if (youtube != null) {
-                                                    runCatching {
-                                                        context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, youtube.toUri()))
-                                                    }.onFailure { GeckoBrowserActivity.open(context, youtube) }
+                                                    coroutineScope.launch { resolveYoutube(context, youtube) }
                                                 } else if (url.startsWith("https://") && url.toUri().path.orEmpty().lowercase().let { it.endsWith(".mp4") || it.endsWith(".webm") || it.endsWith(".mp3") || it.endsWith(".m3u8") }) {
-                                                    android.app.AlertDialog.Builder(context)
+                                                    if (url.toUri().path.orEmpty().endsWith(".m3u8", true)) playReaderMedia(context,url)
+                                                    else android.app.AlertDialog.Builder(context)
                                                         .setTitle("Media")
                                                         .setItems(arrayOf("Play here", "Open in GeckoView", "Download", "Open with…")) { _, action ->
                                                             runCatching {
@@ -468,25 +467,69 @@ fun ReadingPage(
 }
 
 
-private fun playReaderMedia(context: android.content.Context, url: String) {
-    val player = android.widget.VideoView(context)
-    val dialog = android.app.AlertDialog.Builder(context)
-        .setView(player)
-        .setNegativeButton("Close", null)
-        .setPositiveButton("Open in GeckoView") { _, _ -> GeckoBrowserActivity.open(context, url) }
-        .create()
-    dialog.setOnDismissListener { player.stopPlayback() }
-    player.setOnErrorListener { _, _, _ ->
-        dialog.dismiss()
-        GeckoBrowserActivity.open(context, url)
-        true
-    }
-    dialog.show()
-    player.setMediaController(android.widget.MediaController(context).apply { setAnchorView(player) })
-    player.setVideoURI(android.net.Uri.parse(url))
-    player.start()
+private fun externalVideo(context: android.content.Context, url: String) {
+    runCatching {
+        context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, url.toUri()))
+    }.onFailure { GeckoBrowserActivity.open(context, url) }
 }
 
+private suspend fun resolveYoutube(context: android.content.Context, watch: String) {
+    val id = java.util.UUID.randomUUID().toString()
+    val engine = com.yausername.youtubedl_android.YoutubeDL
+    val job = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
+    val loading = android.app.AlertDialog.Builder(context).setMessage("Finding a playable stream…")
+        .setNegativeButton("Cancel") { _, _ -> job?.cancel() }
+        .setPositiveButton("Open YouTube") { _, _ -> job?.cancel(); externalVideo(context, watch) }
+        .setOnCancelListener { job?.cancel() }.show()
+    val worker = java.util.concurrent.Executors.newSingleThreadScheduledExecutor()
+    try {
+        val direct = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                engine.init(context.applicationContext)
+                val request = com.yausername.youtubedl_android.YoutubeDLRequest(watch)
+                request.addOption("--no-playlist")
+                request.addOption("--socket-timeout", "8")
+                request.addOption("--retries", "1")
+                request.addOption("-f", "best[height<=720][ext=mp4]/best[height<=720]/best")
+                request.addOption("--get-url")
+                worker.schedule({ engine.destroyProcessById(id); Unit }, 22, java.util.concurrent.TimeUnit.SECONDS)
+                engine.execute(request, id).out.lineSequence().firstOrNull { line ->
+                    val uri = line.toUri()
+                    uri.scheme == "https" && uri.host?.endsWith(".googlevideo.com") == true
+                }
+            }.getOrNull()
+        }
+        if (direct == null) externalVideo(context, watch) else playReaderMedia(context, direct, watch)
+    } finally {
+        worker.shutdownNow()
+        loading.dismiss()
+    }
+}
+
+private fun playReaderMedia(context: android.content.Context, url: String, fallback: String = url) {
+    val player = androidx.media3.exoplayer.ExoPlayer.Builder(context).build()
+    val view = androidx.media3.ui.PlayerView(context)
+    view.player = player
+    view.minimumHeight = (context.resources.displayMetrics.widthPixels * 0.55).toInt()
+    val dialog = android.app.AlertDialog.Builder(context)
+        .setView(view)
+        .setNegativeButton("Close", null)
+        .setPositiveButton("Open externally") { _, _ -> externalVideo(context, fallback) }
+        .create()
+    dialog.setOnDismissListener { view.player = null; player.release() }
+    player.addListener(object : androidx.media3.common.Player.Listener {
+        override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+            if (dialog.isShowing) {
+                dialog.dismiss()
+                externalVideo(context, fallback)
+            }
+        }
+    })
+    dialog.show()
+    player.setMediaItem(androidx.media3.common.MediaItem.fromUri(url))
+    player.prepare()
+    player.playWhenReady = true
+}
 
 internal fun youtubeWatchUrl(url: String): String? {
     val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return null
