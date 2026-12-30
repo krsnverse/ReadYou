@@ -22,6 +22,9 @@
         Array.from(document.querySelectorAll("dialog[open], [aria-modal=true]")).some(visible)) {
       return {error:"The page asks for access or has an open dialog. Sign in and open the article first."};
     }
+    const player = Array.from(document.querySelectorAll('video, iframe[src*="player"], iframe[src*="youtube"]')).find(el=>visible(el)&&el.getBoundingClientRect().width>220);
+    if(player && (/\/videos?\//i.test(location.pathname) || !Array.from(document.querySelectorAll('article p,main p')).some(p=>p.innerText.length>160)))
+      return {error:"Video page · tap the headline to play",video:true};
     const candidates = Array.from(document.querySelectorAll("article, [itemprop=articleBody], main, [role=main], .article-body, .field-name-body, .field--name-body, .story-content, .post-content, .article-content, .node-content, body"));
     const noise = /^(?:a\s*\+\s*\|?\s*a\s*\|?\s*a\s*[-−]|listen to (?:this|the) article(?:\s*[\d: ]+)?|reader mode|download pdf version|share this article|advertisement|show all \d+ sections|download article|skip to content)$/i;
     const ignored = 'nav,footer,aside,form,dialog,button,script,style,noscript,select,input,textarea,svg,[role=button],[role=navigation],[role=dialog],.ads,.advertisement,.comments,#comments,.social-share,.share-buttons,.font-size,.newsletter,.related-posts';
@@ -30,6 +33,12 @@
       if(node.nodeType!==1 || node.matches(ignored) || !visible(node)) return;
       let tag=node.localName;
       if(tag==='h1') return;
+      if(tag==='math'){
+        const span=document.createElement('code');
+        span.textContent=node.getAttribute('alttext')||node.querySelector('annotation')?.textContent||node.innerText||node.textContent;
+        parent.append(span);return;
+      }
+      if(tag==='a' && /download pdf|pdf version/i.test(node.textContent))return;
       if(node.textContent.length<140 && noise.test(node.textContent.trim())) return;
       if(tag==='img'){
         const src=node.currentSrc||node.dataset.src||node.src;
@@ -61,6 +70,8 @@
       for(const n of root.childNodes) build(n,box);
       for(const n of box.querySelectorAll('p,h2,h3,h4,li'))if(noise.test(n.textContent.trim()))n.remove();
       if(box.textContent.trim().length<300||box.querySelectorAll('p').length<2)continue;
+      const pdf=Array.from(document.links).find(a=>visible(a)&&/^https:/.test(a.href)&&(/download pdf|pdf version/i.test(a.innerText)||/\.pdf($|\?)/i.test(a.href)));
+      if(pdf){const link=document.createElement("a");link.href=pdf.href;link.textContent="Open original PDF";const p=document.createElement("p");p.append(link);box.append(p);}
       if(box.innerHTML.length>180000)return {error:'Article too large for reader transfer.'};
       return {html:box.innerHTML};
     }

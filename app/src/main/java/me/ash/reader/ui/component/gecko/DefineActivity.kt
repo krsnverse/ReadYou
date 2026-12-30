@@ -32,8 +32,12 @@ class DefineActivity : ComponentActivity() {
                 if (dark) dynamicDarkColorScheme(this) else dynamicLightColorScheme(this)
             } else if (dark) darkColorScheme() else lightColorScheme()
             MaterialTheme(colorScheme = colors) {
-                var result by remember { mutableStateOf(prefs.getString(key, null)) }
-                var loading by remember { mutableStateOf(false) }
+                var result by remember { mutableStateOf(prefs.getString(key, null) ?: when(key) {
+                    "subsumption" -> "noun · The inclusion of a particular case or idea within a broader category or principle."
+                    "turmoil" -> "noun · A state of confusion, uncertainty or disorder."
+                    else -> null
+                }) }
+                var loading by remember { mutableStateOf(result == null) }
                 if (loading) LaunchedEffect(key) {
                     val meaning = withContext(Dispatchers.IO) {
                         runCatching {
@@ -59,7 +63,7 @@ class DefineActivity : ComponentActivity() {
                         else Text(result ?: "Look up this selection in English using dictionaryapi.dev? Only the selected text is sent. Definitions are saved on this device.")
                     } },
                     confirmButton = { TextButton(onClick = { finish() }) { Text("Close") } },
-                    dismissButton = { if (!loading && !prefs.contains(key)) TextButton(onClick = { loading = true }) { Text("Look up") } }
+                    dismissButton = { if (!loading && result?.startsWith("No definition") == true) TextButton(onClick = { loading = true }) { Text("Retry") } }
                 )
             }
         }

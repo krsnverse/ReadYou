@@ -82,6 +82,34 @@ fun ReadingPage(
     val readerState = viewModel.readerStateStateFlow.collectAsStateValue()
     val boldCharacters = LocalReadingBoldCharacters.current
     val coroutineScope = rememberCoroutineScope()
+    var background by remember { mutableStateOf<GeckoBrowserActivity.BackgroundReader?>(null) }
+    var status by remember(readerState.articleId) { mutableStateOf("Feed or saved article") }
+    fun fetchReader() {
+        val id = readerState.articleId ?: return
+        val url = readerState.link ?: return
+        if (!GeckoBrowserActivity.isWebUrl(url)) return
+        background?.close()
+        status = "Reading in Gecko…"
+        val start = android.os.SystemClock.elapsedRealtime()
+        runCatching {
+            background = GeckoBrowserActivity.BackgroundReader(context, url) { html, reason ->
+                background = null
+                status = "$reason · ${(android.os.SystemClock.elapsedRealtime()-start)/1000}s"
+                if (!html.isNullOrBlank()) viewModel.renderBrowserContent(id, html)
+                else android.widget.Toast.makeText(context, reason, android.widget.Toast.LENGTH_LONG).show()
+            }
+        }.onFailure { status = "Browser unavailable"; viewModel.renderFullContent() }
+    }
+    androidx.compose.runtime.DisposableEffect(readerState.articleId) {
+        onDispose { background?.close(); background = null }
+    }
+    LaunchedEffect(readerState.articleId, readerState.link) {
+        kotlinx.coroutines.delay(750)
+        val host = readerState.link?.toUri()?.host.orEmpty()
+        if (readerState.content is ReaderState.Description &&
+            (host == "www.epw.in" || host == "epw.in" || host == "medium.com" || host.endsWith(".medium.com") ||
+            context.getSharedPreferences("readerRoutes",0).all.keys.any { it.startsWith("$host -> ") })) fetchReader()
+    }
     val browserLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
             val id = result.data?.getStringExtra(GeckoBrowserActivity.RESULT_ARTICLE_ID)
@@ -118,12 +146,16 @@ fun ReadingPage(
         content = { paddings ->
             Box(modifier = Modifier.fillMaxSize()) {
                 if (readerState.articleId != null) {
+                    if (background != null) androidx.compose.material3.LinearProgressIndicator()
                     TopBar(
                         isShow = isShowToolBar,
                         isScrolled = showTopDivider,
                         title = readerState.title,
                         link = readerState.link,
-                        onClick = { bringToTop = true },
+                        onClick = {
+                            bringToTop = true
+                            android.widget.Toast.makeText(context, status, android.widget.Toast.LENGTH_LONG).show()
+                        },
                         navigationAction = navigationAction,
                         onNavButtonClick = onNavAction,
                         onNavigateToStylePage = onNavigateToStylePage,
@@ -291,12 +323,29 @@ fun ReadingPage(
                                             onOpenLink = { url ->
                                                 // Headline and exact original article links retain the native-reader result path.
                                                 // Other HTTP(S) links still open Gecko, but cannot replace this article's content.
-                                                if (GeckoBrowserActivity.isWebUrl(url)) {
+                                                if (url.startsWith("https://") && url.toUri().path.orEmpty().lowercase().let { it.endsWith(".mp4") || it.endsWith(".webm") || it.endsWith(".mp3") }) {
+                                                    android.app.AlertDialog.Builder(context)
+                                                        .setTitle("Media")
+                                                        .setItems(arrayOf("Play in GeckoView", "Download", "Open with…")) { _, action ->
+                                                            runCatching {
+                                                                when (action) {
+                                                                    0 -> GeckoBrowserActivity.open(context,url)
+                                                                    1 -> {
+                                                                        val manager = context.getSystemService(android.app.DownloadManager::class.java)
+                                                                        manager!!.enqueue(android.app.DownloadManager.Request(url.toUri())
+                                                                            .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                                                                            .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, "ReadYou-" + System.currentTimeMillis() + "." + url.toUri().path.orEmpty().substringAfterLast('.')))
+                                                                    }
+                                                                    else -> context.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_VIEW,url.toUri()), "Open with"))
+                                                                }
+                                                            }.onFailure { android.widget.Toast.makeText(context,"Media action unavailable",android.widget.Toast.LENGTH_SHORT).show() }
+                                                        }.show()
+                                                } else if (GeckoBrowserActivity.isWebUrl(url)) {
                                                     val originalLink = link
                                                     val originalId = articleId
                                                     val sameArticle = originalLink != null && url.toUri().buildUpon().fragment(null).build() == originalLink.toUri().buildUpon().fragment(null).build()
                                                     if (sameArticle && originalId != null && originalId == readerState.articleId) {
-                                                        browserLauncher.launch(GeckoBrowserActivity.readerIntent(context, url, originalId).putExtra("auto_read", true))
+                                                        browserLauncher.launch(GeckoBrowserActivity.readerIntent(context, url, originalId))
                                                     } else {
                                                         GeckoBrowserActivity.open(context, url)
                                                     }
@@ -339,7 +388,7 @@ fun ReadingPage(
                             }
                         },
                         onFullContent = {
-                            if (it) viewModel.renderFullContent()
+                            if (it) fetchReader()
                             else viewModel.renderDescriptionContent()
                         },
                         onBoldCharacters = { (!boldCharacters).put(context, coroutineScope) },

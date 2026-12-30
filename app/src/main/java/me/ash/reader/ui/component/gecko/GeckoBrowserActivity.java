@@ -179,8 +179,102 @@ public final class GeckoBrowserActivity extends ComponentActivity {
     private String approvedPage;
     private boolean confirming;
     private boolean canRead(String url) {
-        return samePublisher(originalUrl, url) || (approvedPage != null && samePage(approvedPage, url));
+        return trusted(this, originalUrl, url) || (approvedPage != null && samePage(approvedPage, url));
     }
+    private static String route(String from, String to) {
+        return Uri.parse(from).getEncodedAuthority() + " -> " + Uri.parse(to).getEncodedAuthority();
+    }
+    private static boolean trusted(Context c, String from, String to) {
+        return isWebUrl(to) && "https".equalsIgnoreCase(Uri.parse(to).getScheme()) &&
+            (samePublisher(from,to) || c.getSharedPreferences("readerRoutes",0).getBoolean(route(from,to),false));
+    }
+    public static final class BackgroundReader implements AutoCloseable {
+        private final Handler timer = new Handler(Looper.getMainLooper());
+        private final GeckoSession tab = new GeckoSession();
+        private boolean closed;
+        private String page, token;
+        private WebExtension.Port active;
+        private int tries;
+        private final java.util.function.BiConsumer<String,String> callback;
+        private void done(String html, String reason) {
+            if (closed) return;
+            close();
+            callback.accept(html,reason);
+        }
+        public void close() {
+            if (closed) return;
+            closed = true;
+            timer.removeCallbacksAndMessages(null);
+            if (tab.isOpen()) tab.close();
+        }
+        private void read(WebExtension.Port p) {
+            if (closed || p != active || !samePage(page,p.sender.url)) return;
+            token = UUID.randomUUID().toString();
+            try { p.postMessage(new JSONObject().put("action","capture").put("token",token)); }
+            catch(Exception e) { done(null,"Reader connection interrupted"); }
+        }
+        public BackgroundReader(Context context, String url, java.util.function.BiConsumer<String,String> cb) {
+            callback = cb;
+            timer.postDelayed(() -> done(null,"Timeout · open the globe to check access"),22000);
+            if(runtime == null) runtime = GeckoRuntime.create(context.getApplicationContext());
+            tab.setNavigationDelegate(new GeckoSession.NavigationDelegate() {
+                @Override public void onLocationChange(GeckoSession s,String u,List<GeckoSession.PermissionDelegate.ContentPermission> permissions, Boolean gesture) {
+                    if (!samePage(page,u)) token=null;
+                    page=u;
+                }
+                @Override public GeckoResult<AllowOrDeny> onLoadRequest(GeckoSession s,GeckoSession.NavigationDelegate.LoadRequest r) {
+                    return GeckoResult.fromValue(isWebUrl(r.uri)?AllowOrDeny.ALLOW:AllowOrDeny.DENY);
+                }
+            });
+            tab.open(runtime);
+            runtime.getWebExtensionController().ensureBuiltIn("resource://android/assets/gecko_readable_article/","readable-article@readyou.local")
+                .accept(ext -> {
+                    if (closed || ext==null) return;
+                    tab.getWebExtensionController().setMessageDelegate(ext,new WebExtension.MessageDelegate(){
+                        @Override public void onConnect(WebExtension.Port p) {
+                            if(closed || p.sender.session!=tab || !p.sender.isTopLevel()) return;
+                            active=p;
+                            token=null;
+                            tries=0;
+                            p.setDelegate(new WebExtension.PortDelegate(){
+                                @Override public void onDisconnect(WebExtension.Port port){if(active==port)active=null;}
+                                @Override public void onPortMessage(Object obj,WebExtension.Port port){
+                                    if(closed || port!=active || !(obj instanceof JSONObject) || token==null || !samePage(page,port.sender.url) || !trusted(context,url,page)) return;
+                                    JSONObject result=(JSONObject)obj;
+                                    if(!token.equals(result.optString("token"))) return;
+                                    token=null;
+                                    if(result.has("error")){
+                                        if(result.optBoolean("video")) {done(null,result.optString("error"));return;}
+                                        if(++tries<3) timer.postDelayed(()->read(port),1400);
+                                        else done(null,result.optString("error"));
+                                        return;
+                                    }
+                                    String source=result.optString("html");
+                                    if(source.length()>220000){done(null,"Article too large");return;}
+                                    org.jsoup.safety.Safelist safe = new org.jsoup.safety.Safelist()
+                            .addTags("p","br","hr","h2","h3","h4","blockquote","pre","code","em","strong","sub","sup","ul","ol","li","a","img","figure","figcaption","table","caption","thead","tbody","tfoot","tr","th","td")
+                            .addAttributes("a","href").addProtocols("a","href","https","http")
+                            .addAttributes("img","src","alt").addProtocols("img","src","https")
+                            .addAttributes("td","colspan","rowspan").addAttributes("th","colspan","rowspan");
+                        String html = org.jsoup.Jsoup.clean(source, safe);
+                        int length = org.jsoup.Jsoup.parseBodyFragment(html).text().length();
+
+                                    if(length<300 || html.length()>180000) done(null,"Incomplete article");
+                                    else done(html,"Gecko · "+Uri.parse(page).getHost()+" · "+length+" characters");
+                                }
+                            });
+                            timer.postDelayed(()->{
+                                if(closed || active!=p || !samePage(page,p.sender.url))return;
+                                if(!trusted(context,url,page)) done(null,"Approve this redirect via globe → Read in Read You");
+                                else read(p);
+                            },2400);
+                        }
+                    },"readyou_article");
+                    tab.loadUri(url);
+                },err -> done(null,"Reader extension unavailable"));
+        }
+    }
+
     private boolean automatic;
     private int attempts;
     private final Runnable retry = this::tryCapture;
@@ -202,6 +296,12 @@ public final class GeckoBrowserActivity extends ComponentActivity {
                 .setMessage("Use the visible article from " + Uri.parse(url).getHost() + " as the offline copy for this feed item?")
                 .setPositiveButton("Read article", (dialog, which) -> {
                     if (samePage(url, chrome.getUrl())) { approvedPage = url; requestArticle(); }
+                })
+                .setNeutralButton("Always for this route", (dialog, which) -> {
+                    if(samePage(url,chrome.getUrl())){
+                        getSharedPreferences("readerRoutes",0).edit().putBoolean(route(originalUrl,url),true).apply();
+                        requestArticle();
+                    }
                 })
                 .setNegativeButton("Stay here", (dialog, which) -> automatic = false)
                 .setOnDismissListener(dialog -> confirming = false).show();
@@ -253,6 +353,7 @@ public final class GeckoBrowserActivity extends ComponentActivity {
                         JSONObject result = (JSONObject) message;
                         if (!captureToken.equals(result.optString("token"))) return;
                         captureToken = null;
+                        if (result.optBoolean("video")) { automatic = false; return; }
                         if (result.has("error")) {
                             if (automatic && ++attempts < 4) { handler.postDelayed(retry, 1400); return; }
                             Toast.makeText(GeckoBrowserActivity.this, result.optString("error"), Toast.LENGTH_LONG).show();

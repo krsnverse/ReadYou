@@ -119,6 +119,58 @@ class GeckoAddonManager(
 
     // Mozilla supplies and verifies the signed XPI. Nothing is installed until the
     // user selects the extension and confirms its permission prompt.
+    fun installLocal(uri: Uri) {
+        if (busy) return
+        busy = true
+        Thread {
+            var temp: java.io.File? = null
+            try {
+                val file = java.io.File.createTempFile("addon-", ".xpi", activity.cacheDir)
+                temp = file
+                val hash = java.security.MessageDigest.getInstance("SHA-256")
+                activity.contentResolver.openInputStream(uri)!!.use { input ->
+                    file.outputStream().use { output ->
+                        val buffer = ByteArray(32768)
+                        var total = 0
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            require(total <= 32 * 1024 * 1024)
+                            hash.update(buffer, 0, count)
+                            output.write(buffer, 0, count)
+                        }
+                    }
+                }
+                java.util.zip.ZipFile(file).use { require(it.getEntry("manifest.json") != null) }
+                val known = hash.digest().joinToString("") { "%02x".format(it) } == "6e82c106c32703ce9da661696eaf58afea9e5e3f1ea33956e2c3b89f75808e12"
+                activity.runOnUiThread {
+                    if (activity.isDestroyed || activity.isFinishing) { file.delete(); return@runOnUiThread }
+                    android.app.AlertDialog.Builder(activity)
+                        .setTitle(if (known) "Bypass Paywalls Clean 4.5.2.4" else "Local Firefox extension")
+                        .setMessage(if (known) "Matches your supplied XPI. This add-on requests cookies and access to many sites. Review permissions before allowing." else "Only continue if you trust the source of this XPI.")
+                        .setOnCancelListener { file.delete(); busy = false }
+                        .setNegativeButton("Cancel") { _, _ -> file.delete(); busy = false }
+                        .setPositiveButton("Review") { _, _ ->
+                            controller.install(Uri.fromFile(file).toString()).accept({
+                                file.delete()
+                                refresh()
+                            }, { error ->
+                                file.delete()
+                                active {
+                                    busy = false
+                                    Toast.makeText(activity, "Gecko rejected XPI: " + error.javaClass.simpleName, Toast.LENGTH_LONG).show()
+                                }
+                            })
+                        }.show()
+                }
+            } catch (_: Exception) {
+                temp?.delete()
+                active { busy = false; Toast.makeText(activity, "Choose a valid XPI under 32 MB", Toast.LENGTH_LONG).show() }
+            }
+        }.start()
+    }
+
     fun install(slug: String) {
         if (busy || slug !in setOf("ublock-origin", "violentmonkey")) return
         busy = true
@@ -164,6 +216,9 @@ class GeckoAddonManager(
 @Composable
 fun GeckoAddonDialogs(manager: GeckoAddonManager, open: Boolean, onDismiss: () -> Unit) {
     var remove by remember { mutableStateOf<WebExtension?>(null) }
+    val picker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri -> if (uri != null) manager.installLocal(uri) }
     if (open && manager.prompt == null && remove == null) {
         AlertDialog(
             onDismissRequest = onDismiss,
@@ -173,6 +228,7 @@ fun GeckoAddonDialogs(manager: GeckoAddonManager, open: Boolean, onDismiss: () -
                     Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    TextButton(enabled = !manager.busy, onClick = { picker.launch(arrayOf("*/*")) }) { Text("Install extension from file (.xpi)") }
                     if (manager.extensions.isEmpty()) Text("No add-ons installed.")
                     manager.extensions.forEach { extension ->
                         Text(extension.metaData.name ?: extension.id, style = MaterialTheme.typography.titleMedium)

@@ -34,11 +34,24 @@ constructor(
         return digest.toHexString() + ".html"
     }
 
+    private fun savedFile(id: String) = context.noBackupFilesDir.resolve("articles")
+        .resolve(accountService.getCurrentAccountId().toString()).resolve(getFileNameFor(id))
+
     suspend fun saveBrowserCopy(id: String, html: String): Boolean =
-        writeContentToCache(html, "browser:$id")
+        withContext(ioDispatcher) {
+            runCatching {
+                val file = savedFile(id)
+                file.parentFile?.mkdirs()
+                val target = android.util.AtomicFile(file)
+                val stream = target.startWrite()
+                try { stream.write(html.toByteArray()); target.finishWrite(stream) }
+                catch (e: Exception) { target.failWrite(stream); throw e }
+                true
+            }.getOrDefault(false)
+        }
 
     suspend fun browserCopy(id: String): String? =
-        readFullContent("browser:$id").getOrNull()?.takeIf { it.isNotBlank() }
+        withContext(ioDispatcher) { runCatching { android.util.AtomicFile(savedFile(id)).openRead().bufferedReader().use { it.readText() } }.getOrNull() } ?: readFullContent("browser:$id").getOrNull()?.takeIf { it.isNotBlank() }
 
     private suspend fun writeContentToCache(content: String, articleId: String): Boolean {
         return withContext(ioDispatcher) {
@@ -108,6 +121,7 @@ constructor(
     suspend fun deleteCacheFor(articleId: String): Boolean {
         return withContext(ioDispatcher) {
             runCatching {
+                    android.util.AtomicFile(savedFile(articleId)).delete()
                     currentCacheDir.resolve(getFileNameFor("browser:$articleId")).delete()
                     val file = currentCacheDir.resolve(getFileNameFor(articleId))
                     if (!file.exists()) return@runCatching false
@@ -120,6 +134,7 @@ constructor(
     suspend fun clearCache(): Boolean {
         return withContext(ioDispatcher) {
             runCatching {
+                    savedFile("").parentFile?.deleteRecursively()
                     return@withContext currentCacheDir.deleteRecursively()
                 }
                 .fold(onSuccess = { true }, onFailure = { false })
