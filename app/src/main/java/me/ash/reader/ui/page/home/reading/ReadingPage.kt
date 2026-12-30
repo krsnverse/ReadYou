@@ -531,18 +531,3 @@ private fun playReaderMedia(context: android.content.Context, url: String, fallb
     player.playWhenReady = true
 }
 
-internal fun youtubeWatchUrl(url: String): String? {
-    val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return null
-    if (uri.scheme !in listOf("http","https")) return null
-    val host = uri.host?.lowercase()?.removePrefix("www.") ?: return null
-    val path = uri.path.orEmpty().trim('/').split('/')
-    val id = when {
-        host == "youtu.be" -> path.firstOrNull()
-        host !in setOf("youtube.com","youtube-nocookie.com","m.youtube.com","music.youtube.com") -> null
-        path.first() in listOf("embed","shorts","live","v") -> path.getOrNull(1)
-        path.first() == "watch" -> uri.query?.split('&')?.firstOrNull { it.startsWith("v=") }?.drop(2)
-        else -> null
-    } ?: return null
-    if (!id.matches(Regex("[a-zA-Z0-9_-]{11}"))) return null
-    return "https://www.youtube.com/watch?v=" + id
-}

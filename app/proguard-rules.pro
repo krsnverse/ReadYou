@@ -44,3 +44,6 @@
 -dontwarn org.slf4j.impl.StaticLoggerBinder
 
 -keep class me.ash.reader.R$font { *; }
+# Jackson probes this optional desktop JDK annotation. Android has no java.beans implementation.
+-dontwarn java.beans.ConstructorProperties
+-dontwarn java.beans.Transient

@@ -17,14 +17,17 @@ jobs:
             - run: ./gradlew assembleGithubRelease
             - name: Check reader fixtures
               run: |
-                  ./gradlew :app:tasks --all > /tmp/tasks
-                  grep -i 'unitTest ' /tmp/tasks | head -20
-                  task=$(awk '/^testGithub(Release|Debug)UnitTest / {print $1; exit}' /tmp/tasks)
-                  if [ -n "$task" ]; then
-                    ./gradlew ":app:$task" --tests "*ReaderCleanupTest"
-                  else
-                    echo "::warning::No GitHub unit test variant available"
-                  fi
+                  root="${GRADLE_USER_HOME:-$HOME/.gradle}"
+                  compiler=$(find "$root/wrapper/dists" -name 'kotlin-compiler-embeddable-*.jar' -print -quit)
+                  lib=$(dirname "$compiler")
+                  jsoup=$(find "$root/caches" -name 'jsoup-1.18.3.jar' -print -quit)
+                  junit=$(find "$root" -name 'junit-4.13.2.jar' -print -quit)
+                  hamcrest=$(find "$root" -name 'hamcrest-core-*.jar' -print -quit)
+                  stdlib=$(find "$lib" -name 'kotlin-stdlib-[0-9]*.jar' -print -quit)
+                  cp="$jsoup:$junit:$hamcrest:$stdlib"
+                  pkg=me/ash/reader/ui/page/home/reading
+                  java -cp "$lib/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -cp "$cp" -d /tmp/reader-tests "app/src/main/java/$pkg/ArticleText.kt" "app/src/test/java/$pkg/ReaderCleanupTest.kt"
+                  java -cp "/tmp/reader-tests:$cp" org.junit.runner.JUnitCore me.ash.reader.ui.page.home.reading.ReaderCleanupTest
 
             - uses: actions/upload-artifact@v4
               with:
