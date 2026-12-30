@@ -42,3 +42,11 @@ Smoke tests:
 - try a page with a subscription prompt, verify native preview remains unchanged;
 - try normal institutional login, reopen after closing the app, verify session behavior;
 - install and disable uBO using Add-ons; separately install Violentmonkey, check settings page and a harmless script; do not enable broad access without reviewing permissions.
+
+## Reader navigation and file picker follow-up
+
+- The article headline, native body links and WebView-rendered body links now share the reader's GeckoView routing rather than opening the separate browser. Exact article links retain the current article result callback; links to other pages are regular embedded browser sessions and cannot replace the current item.
+- Reader toolbar auto-hide defaults off for unset preferences. Explicit existing settings remain unchanged, and toolbar scroll state resets per article. Only user-driven scrolling can hide the toolbar.
+- Gecko file inputs now use the Android Storage Access Framework for user-approved single/multiple file selection, including add-on settings. No broad storage permission is requested; folder selection is not supported in this milestone.
+
+Device checks: tap article headline, Continue reading and globe; verify all open embedded Gecko. Test both native and WebView content renderers, and swipe forward/back between short and long articles. Try add-on import with a harmless local script file and cancel the file picker as a separate test. Confirm normal FreshRSS sync and existing settings are retained.

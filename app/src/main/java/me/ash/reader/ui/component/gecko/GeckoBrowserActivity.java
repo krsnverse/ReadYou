@@ -2,6 +2,11 @@ package me.ash.reader.ui.component.gecko;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.ClipData;
+import android.webkit.MimeTypeMap;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.Locale;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
@@ -17,6 +22,8 @@ import android.util.Log;
 import android.widget.Toast;
 import androidx.activity.ComponentActivity;
 import androidx.activity.OnBackPressedCallback;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import java.util.List;
 import me.ash.reader.R;
 import org.mozilla.geckoview.AllowOrDeny;
@@ -48,6 +55,83 @@ public final class GeckoBrowserActivity extends ComponentActivity {
     private String captureToken;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private GeckoAddonManager addons;
+    private ActivityResultLauncher<Intent> filePicker;
+    private GeckoSession.PromptDelegate.FilePrompt pendingFilePrompt;
+    private GeckoResult<GeckoSession.PromptDelegate.PromptResponse> pendingFileResult;
+
+    private void completeFilePicker(Intent data, boolean accepted) {
+        GeckoSession.PromptDelegate.FilePrompt prompt = pendingFilePrompt;
+        GeckoResult<GeckoSession.PromptDelegate.PromptResponse> result = pendingFileResult;
+        pendingFilePrompt = null;
+        pendingFileResult = null;
+        if (prompt == null || result == null || prompt.isComplete()) return;
+        try {
+            LinkedHashSet<Uri> uris = new LinkedHashSet<>();
+            if (accepted && data != null) {
+                if (data.getData() != null) uris.add(data.getData());
+                ClipData clip = data.getClipData();
+                if (clip != null) {
+                    for (int i = 0; i < clip.getItemCount(); i++) {
+                        Uri uri = clip.getItemAt(i).getUri();
+                        if (uri != null) uris.add(uri);
+                    }
+                }
+            }
+            if (uris.isEmpty()) result.complete(prompt.dismiss());
+            else if (prompt.type == GeckoSession.PromptDelegate.FilePrompt.Type.MULTIPLE) {
+                result.complete(prompt.confirm(getApplicationContext(), uris.toArray(new Uri[0])));
+            } else {
+                result.complete(prompt.confirm(getApplicationContext(), uris.iterator().next()));
+            }
+        } catch (RuntimeException e) {
+            Log.w(TAG, "File selection could not be opened", e);
+            if (!prompt.isComplete()) result.complete(prompt.dismiss());
+            Toast.makeText(this, "Unable to open selected file.", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private GeckoResult<GeckoSession.PromptDelegate.PromptResponse> showFilePicker(
+            GeckoSession.PromptDelegate.FilePrompt prompt) {
+        if (pendingFilePrompt != null || prompt.type == GeckoSession.PromptDelegate.FilePrompt.Type.FOLDER
+                || isFinishing() || isDestroyed()) {
+            return GeckoResult.fromValue(prompt.dismiss());
+        }
+        // Android Storage Access Framework: only files explicitly chosen by the user are exposed.
+        // Do not request broad storage permissions; unknown file extensions fall back to all files.
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        ArrayList<String> types = new ArrayList<>();
+        boolean unknown = false;
+        if (prompt.mimeTypes != null) for (String value : prompt.mimeTypes) {
+            if (value == null) continue;
+            for (String raw : value.split(",")) {
+                String type = raw.trim();
+                if (type.startsWith(".")) {
+                    type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(type.substring(1).toLowerCase(Locale.ROOT));
+                }
+                if (type != null && type.contains("/")) types.add(type);
+                else unknown = true;
+            }
+        }
+        if (!unknown && types.size() == 1) intent.setType(types.get(0));
+        else {
+            intent.setType("*/*");
+            if (!unknown && types.size() > 1) intent.putExtra(Intent.EXTRA_MIME_TYPES, types.toArray(new String[0]));
+        }
+        intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,
+                prompt.type == GeckoSession.PromptDelegate.FilePrompt.Type.MULTIPLE);
+        GeckoResult<GeckoSession.PromptDelegate.PromptResponse> result = new GeckoResult<>();
+        pendingFilePrompt = prompt;
+        pendingFileResult = result;
+        try {
+            filePicker.launch(intent);
+        } catch (RuntimeException e) {
+            completeFilePicker(null, false);
+            Toast.makeText(this, "No file picker available.", Toast.LENGTH_SHORT).show();
+        }
+        return result;
+    }
 
     public static Intent readerIntent(Context context, String url, String articleId) {
         return new Intent(context, GeckoBrowserActivity.class)
@@ -169,6 +253,8 @@ public final class GeckoBrowserActivity extends ComponentActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        filePicker = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(),
+                result -> completeFilePicker(result.getData(), result.getResultCode() == RESULT_OK));
         originalUrl = getIntent().getStringExtra(EXTRA_URL);
         articleId = getIntent().getStringExtra(EXTRA_ARTICLE_ID);
         currentUrl = savedInstanceState == null
@@ -196,6 +282,11 @@ public final class GeckoBrowserActivity extends ComponentActivity {
 
             session = new GeckoSession(new GeckoSessionSettings.Builder().usePrivateMode(false).build());
             session.setContentDelegate(new GeckoSession.ContentDelegate() {});
+            session.setPromptDelegate(new GeckoSession.PromptDelegate() {
+                @Override public GeckoResult<PromptResponse> onFilePrompt(GeckoSession s, FilePrompt prompt) {
+                    return showFilePicker(prompt);
+                }
+            });
             session.setNavigationDelegate(new GeckoSession.NavigationDelegate() {
                 @Override
                 public void onCanGoBack(GeckoSession s, boolean available) {
@@ -304,6 +395,7 @@ public final class GeckoBrowserActivity extends ComponentActivity {
 
     @Override
     protected void onDestroy() {
+        completeFilePicker(null, false);
         handler.removeCallbacksAndMessages(null);
         captureToken = null;
         if (articlePort != null) articlePort.disconnect();

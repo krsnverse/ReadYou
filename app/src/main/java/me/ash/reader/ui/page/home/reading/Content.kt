@@ -48,6 +48,7 @@ fun Content(
     isLoading: Boolean,
     contentPadding: PaddingValues = PaddingValues(),
     onImageClick: ((imgUrl: String, altText: String) -> Unit)? = null,
+    onOpenLink: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val subheadUpperCase = LocalReadingSubheadUpperCase.current
@@ -56,6 +57,7 @@ fun Content(
     val textContentWidth = LocalTextContentWidth.current
     val maxWidthModifier = Modifier.widthIn(max = textContentWidth)
     val uriHandler = LocalUriHandler.current
+    val openLink: (String) -> Unit = onOpenLink ?: uriHandler::openUri
 
     val headline =
         @Composable {
@@ -66,7 +68,7 @@ fun Content(
                         title = title,
                         author = author,
                         publishedDate = publishedDate,
-                        modifier = Modifier.roundClick { link?.let { uriHandler.openUri(it) } },
+                        modifier = Modifier.roundClick { link?.let { openLink(it) } },
                     )
                 }
             }
@@ -100,6 +102,7 @@ fun Content(
                                 content = content,
                                 refererDomain = link.extractDomain(),
                                 onImageClick = onImageClick,
+                                onOpenLink = openLink,
                             )
                             Spacer(modifier = Modifier.height(128.dp))
                             Spacer(
@@ -131,7 +134,7 @@ fun Content(
                             link = link ?: "",
                             content = content,
                             onImageClick = onImageClick,
-                            onLinkClick = { uriHandler.openUri(it) },
+                            onLinkClick = openLink,
                         )
 
                         item {

@@ -38,6 +38,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.core.net.toUri
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.isSpecified
@@ -74,6 +76,7 @@ fun ReadingPage(
 ) {
     val context = LocalContext.current
     val hapticFeedback = LocalHapticFeedback.current
+    val fallbackUriHandler = LocalUriHandler.current
     val isPullToSwitchArticleEnabled = LocalPullToSwitchArticle.current.value
     val readingUiState = viewModel.readingUiState.collectAsStateValue()
     val readerState = viewModel.readerStateStateFlow.collectAsStateValue()
@@ -87,7 +90,8 @@ fun ReadingPage(
         }
     }
 
-    var isReaderScrollingDown by remember { mutableStateOf(false) }
+    // Never carry a hidden-toolbar state from an outgoing article to the next one.
+    var isReaderScrollingDown by remember(readerState.articleId) { mutableStateOf(false) }
     var showFullScreenImageViewer by remember { mutableStateOf(false) }
 
     var currentImageData by remember { mutableStateOf(ImageData()) }
@@ -99,7 +103,7 @@ fun ReadingPage(
             true
         }
 
-    var showTopDivider by remember { mutableStateOf(false) }
+    var showTopDivider by remember(readerState.articleId) { mutableStateOf(false) }
 
     //    LaunchedEffect(readerState.listIndex) {
     //        readerState.listIndex?.let {
@@ -217,6 +221,10 @@ fun ReadingPage(
                                     }
 
                                 val scrollState = rememberScrollState()
+                                val isAtTop = scrollState.value == 0 && listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+                                LaunchedEffect(articleId, isAtTop) {
+                                    if (articleId == readerState.articleId && isAtTop) isReaderScrollingDown = false
+                                }
 
                                 val scope = rememberCoroutineScope()
 
@@ -263,8 +271,10 @@ fun ReadingPage(
                                                 Modifier.pullToLoad(
                                                     state = state,
                                                     onScroll = { f ->
-                                                        if (abs(f) > 2f)
-                                                            isReaderScrollingDown = f < 0f
+                                                        if (articleId == readerState.articleId && abs(f) > 2f) {
+                                                            val hasScrolled = scrollState.value > 32 || listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 32
+                                                            isReaderScrollingDown = hasScrolled && f < 0f
+                                                        }
                                                     },
                                                     enabled = isPullToSwitchArticleEnabled,
                                                 ),
@@ -278,6 +288,22 @@ fun ReadingPage(
                                             isLoading = content is ReaderState.Loading,
                                             scrollState = scrollState,
                                             listState = listState,
+                                            onOpenLink = { url ->
+                                                // Headline and exact original article links retain the native-reader result path.
+                                                // Other HTTP(S) links still open Gecko, but cannot replace this article's content.
+                                                if (GeckoBrowserActivity.isWebUrl(url)) {
+                                                    val originalLink = link
+                                                    val originalId = articleId
+                                                    val sameArticle = originalLink != null && url.toUri().buildUpon().fragment(null).build() == originalLink.toUri().buildUpon().fragment(null).build()
+                                                    if (sameArticle && originalId != null && originalId == readerState.articleId) {
+                                                        browserLauncher.launch(GeckoBrowserActivity.readerIntent(context, url, originalId))
+                                                    } else {
+                                                        GeckoBrowserActivity.open(context, url)
+                                                    }
+                                                } else {
+                                                    fallbackUriHandler.openUri(url)
+                                                }
+                                            },
                                             onImageClick = { imgUrl, altText ->
                                                 currentImageData = ImageData(imgUrl, altText)
                                                 showFullScreenImageViewer = true

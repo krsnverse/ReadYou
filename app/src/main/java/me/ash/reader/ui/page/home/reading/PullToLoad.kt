@@ -64,7 +64,7 @@ private class ReaderNestedScrollConnection(
     override fun onPreScroll(
         available: Offset, source: NestedScrollSource
     ): Offset {
-        onScroll?.invoke(available.y)
+        if (source == NestedScrollSource.UserInput) onScroll?.invoke(available.y)
         return when {
             !enabled || available.y == 0f -> Offset.Zero
 
