@@ -143,8 +143,21 @@ public final class GeckoBrowserActivity extends ComponentActivity {
         String first = Uri.parse(a).getHost();
         String second = Uri.parse(b).getHost();
         if (first == null || second == null) return false;
-        return first.replaceFirst("(?i)^www\\.", "").equalsIgnoreCase(second.replaceFirst("(?i)^www\\.", ""))
-                && "https".equalsIgnoreCase(Uri.parse(b).getScheme());
+        Uri original = Uri.parse(a);
+        Uri current = Uri.parse(b);
+        if (!"https".equalsIgnoreCase(current.getScheme())) return false;
+
+        // JMI's authorized EPW institutional proxy changes only the host. Do not
+        // trust other proxy hosts, other publishers, login pages or unrelated articles.
+        if (("epw.in".equalsIgnoreCase(first) || "www.epw.in".equalsIgnoreCase(first))
+                && "www-epw-in.jmi.mapmyaccess.com".equalsIgnoreCase(second)) {
+            String path = original.getEncodedPath();
+            return (current.getPort() == -1 || current.getPort() == 443)
+                    && path != null && (path.startsWith("/journal/") || path.startsWith("/engage/article/"))
+                    && TextUtils.equals(path, current.getEncodedPath())
+                    && TextUtils.equals(original.getEncodedQuery(), current.getEncodedQuery());
+        }
+        return first.replaceFirst("(?i)^www\\.", "").equalsIgnoreCase(second.replaceFirst("(?i)^www\\.", ""));
     }
 
     private static boolean samePage(String a, String b) {

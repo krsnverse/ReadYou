@@ -34,7 +34,7 @@ target Android versions remain unchanged.
 
 ## Authenticated native article mode (experimental)
 
-Open an RSS item's globe button. Sign in normally on the publisher or through your institution and return to the original publisher's article. In the browser overflow menu choose **Read in Read You**. The bundled extension sends only rendered article text and headings to the native reader when explicitly asked, without cookies, hidden markup, background requests, or external service transfers. The result is in-memory for the current item and does not overwrite the feed or cache. This first iteration does not transfer images or links, and requires HTTPS and the original publisher host (with optional www). It does not attempt to extract from third-party mirrors or pages asking for a subscription/login. Proxy hosts and complex popup SSO require more work. Normal Gecko cookies remain in the app profile; publisher session expiry still applies.
+Open an RSS item's globe button. Sign in normally on the publisher or through your institution and return to the original publisher's article. In the browser overflow menu choose **Read in Read You**. The bundled extension sends only rendered article text and headings to the native reader when explicitly asked, without cookies, hidden markup, background requests, or external service transfers. The result is in-memory for the current item and does not overwrite the feed or cache. This first iteration does not transfer images or links, and requires HTTPS and the original publisher host (with optional www). It does not attempt to extract from third-party mirrors or pages asking for a subscription/login. The exact JMI EPW institutional proxy (`www-epw-in.jmi.mapmyaccess.com`) is also accepted when the article path and query match the original EPW URL. Other proxy hosts and complex popup SSO require more work. Normal Gecko cookies remain in the app profile; publisher session expiry still applies.
 
 Smoke tests:
 - open a freely accessible original article, choose Read in Read You, verify native typography and toolbar;
@@ -50,3 +50,7 @@ Smoke tests:
 - Gecko file inputs now use the Android Storage Access Framework for user-approved single/multiple file selection, including add-on settings. No broad storage permission is requested; folder selection is not supported in this milestone.
 
 Device checks: tap article headline, Continue reading and globe; verify all open embedded Gecko. Test both native and WebView content renderers, and swipe forward/back between short and long articles. Try add-on import with a harmless local script file and cancel the file picker as a separate test. Confirm normal FreshRSS sync and existing settings are retained.
+
+### Institutional EPW reader transfer
+
+Open an EPW article from the feed, wait for the existing redirect and normal JMI login to finish, then select **Read in Read You** in Gecko's overflow menu. Verify that the full visible article text appears in the native reader. The bridge will reject unrelated article paths, login pages, other publishers, and non-HTTPS proxy pages. This is an explicit local transfer, not automated crawling or a server-side session export; images and rich formatting remain a separate improvement.
