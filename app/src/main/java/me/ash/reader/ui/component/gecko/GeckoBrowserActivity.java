@@ -210,12 +210,12 @@ public final class GeckoBrowserActivity extends ComponentActivity {
         private void read(WebExtension.Port p) {
             if (closed || p != active || !samePage(page,p.sender.url)) return;
             token = UUID.randomUUID().toString();
-            try { p.postMessage(new JSONObject().put("action","capture").put("token",token)); }
+            try { p.postMessage(new JSONObject().put("action","capture").put("background",true).put("token",token)); }
             catch(Exception e) { done(null,"Reader connection interrupted"); }
         }
         public BackgroundReader(Context context, String url, java.util.function.BiConsumer<String,String> cb) {
             callback = cb;
-            timer.postDelayed(() -> done(null,"Timeout · open the globe to check access"),22000);
+            timer.postDelayed(() -> done(null,"Timeout · open the globe to check access"),30000);
             if(runtime == null) runtime = GeckoRuntime.create(context.getApplicationContext());
             tab.setNavigationDelegate(new GeckoSession.NavigationDelegate() {
                 @Override public void onLocationChange(GeckoSession s,String u,List<GeckoSession.PermissionDelegate.ContentPermission> permissions, Boolean gesture) {
@@ -227,6 +227,7 @@ public final class GeckoBrowserActivity extends ComponentActivity {
                 }
             });
             tab.open(runtime);
+            tab.setActive(true);
             runtime.getWebExtensionController().ensureBuiltIn("resource://android/assets/gecko_readable_article/","readable-article@readyou.local")
                 .accept(ext -> {
                     if (closed || ext==null) return;

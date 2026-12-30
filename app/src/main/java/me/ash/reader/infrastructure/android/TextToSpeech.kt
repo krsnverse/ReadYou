@@ -79,9 +79,22 @@ class TextToSpeechManager @Inject constructor(
         state = State.Preparing
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            tts.language =
-                context.detectLocaleFromText(text.take(text.lastIndex.coerceAtMost(500)))
-                    .firstOrNull()?.locale
+            val detected = context.detectLocaleFromText(text.take(500)).firstOrNull()?.locale
+            val local = Locale.getDefault()
+            val target = detected?.takeIf { it.language != local.language } ?: local
+            runCatching {
+                if (tts.setLanguage(target) >= TextToSpeech.LANG_AVAILABLE) {
+                    val current = tts.voice
+                    val best = tts.voices.orEmpty()
+                        .filter { it.locale.language == target.language &&
+                            !it.isNetworkConnectionRequired && "notInstalled" !in it.features.orEmpty() }
+                        .maxWithOrNull(compareBy<android.speech.tts.Voice>(
+                            { it.locale.country == target.country }, { it.quality },
+                            { it == current }, { -it.latency }
+                        ))
+                    if (best != null) tts.setVoice(best)
+                }
+            }
         }
 
         val textSegments = text.split("\n").filterNot { it.isBlank() }

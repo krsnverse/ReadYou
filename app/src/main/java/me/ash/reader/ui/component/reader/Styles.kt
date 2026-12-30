@@ -193,7 +193,8 @@ fun linkTextStyle(): TextStyle =
             fontFamily = LocalReadingFonts.current.asFontFamily(LocalContext.current),
             fontSize = LocalReadingTextFontSize.current.sp,
             color = MaterialTheme.colorScheme.primary,
-            textDecoration = TextDecoration.Underline,
+            textDecoration = TextDecoration.None,
+            fontWeight = FontWeight.Normal,
         )
     )
 
@@ -201,19 +202,20 @@ fun linkTextStyle(): TextStyle =
 @Composable
 @ReadOnlyComposable
 fun textLinkStyles(): TextLinkStyles {
-    val color = MaterialTheme.colorScheme.primary
+    val color = androidx.compose.ui.graphics.lerp(bodyForeground(), MaterialTheme.colorScheme.primary, 0.68f)
     val baseStyle =
         LocalTextStyle.current
             .merge(
                 fontFamily = LocalReadingFonts.current.asFontFamily(LocalContext.current),
                 color = color,
                 fontSize = LocalReadingTextFontSize.current.sp,
-                textDecoration = TextDecoration.Underline,
+                textDecoration = TextDecoration.None,
+                fontWeight = FontWeight.Normal,
             )
             .toSpanStyle()
     return TextLinkStyles(
         style = baseStyle,
-        pressedStyle = baseStyle.copy(color = color.copy(alpha = .5f)),
+        pressedStyle = baseStyle.copy(color = color.copy(alpha = .7f), textDecoration = TextDecoration.Underline),
     )
 }
 

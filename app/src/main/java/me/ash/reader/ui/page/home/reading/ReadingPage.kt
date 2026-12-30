@@ -323,14 +323,15 @@ fun ReadingPage(
                                             onOpenLink = { url ->
                                                 // Headline and exact original article links retain the native-reader result path.
                                                 // Other HTTP(S) links still open Gecko, but cannot replace this article's content.
-                                                if (url.startsWith("https://") && url.toUri().path.orEmpty().lowercase().let { it.endsWith(".mp4") || it.endsWith(".webm") || it.endsWith(".mp3") }) {
+                                                if (url.startsWith("https://") && url.toUri().path.orEmpty().lowercase().let { it.endsWith(".mp4") || it.endsWith(".webm") || it.endsWith(".mp3") || it.endsWith(".m3u8") }) {
                                                     android.app.AlertDialog.Builder(context)
                                                         .setTitle("Media")
-                                                        .setItems(arrayOf("Play in GeckoView", "Download", "Open with…")) { _, action ->
+                                                        .setItems(arrayOf("Play here", "Open in GeckoView", "Download", "Open with…")) { _, action ->
                                                             runCatching {
                                                                 when (action) {
-                                                                    0 -> GeckoBrowserActivity.open(context,url)
-                                                                    1 -> {
+                                                                    0 -> playReaderMedia(context, url)
+                                                                    1 -> GeckoBrowserActivity.open(context,url)
+                                                                    2 -> {
                                                                         val manager = context.getSystemService(android.app.DownloadManager::class.java)
                                                                         manager!!.enqueue(android.app.DownloadManager.Request(url.toUri())
                                                                             .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
@@ -447,4 +448,24 @@ fun ReadingPage(
             onDismissRequest = { showFullScreenImageViewer = false },
         )
     }
+}
+
+
+private fun playReaderMedia(context: android.content.Context, url: String) {
+    val player = android.widget.VideoView(context)
+    val dialog = android.app.AlertDialog.Builder(context)
+        .setView(player)
+        .setNegativeButton("Close", null)
+        .setPositiveButton("Open in GeckoView") { _, _ -> GeckoBrowserActivity.open(context, url) }
+        .create()
+    dialog.setOnDismissListener { player.stopPlayback() }
+    player.setOnErrorListener { _, _, _ ->
+        dialog.dismiss()
+        GeckoBrowserActivity.open(context, url)
+        true
+    }
+    dialog.show()
+    player.setMediaController(android.widget.MediaController(context).apply { setAnchorView(player) })
+    player.setVideoURI(android.net.Uri.parse(url))
+    player.start()
 }
