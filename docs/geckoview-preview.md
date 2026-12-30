@@ -9,9 +9,9 @@ FreshRSS synchronization and other browser options remain unchanged.
 2. Open an article that has an original HTTP(S) URL. Reveal the reading toolbar and
    tap the globe icon (Open in GeckoView).
 3. Confirm the original website loads inside Read You and that Close returns to the reader.
-4. Open example.org via the Script test button. A green success message should appear
+4. Open example.org via Browser menu > Script test. A green success message should appear
    inside the page, demonstrating that a bundled WebExtension content script ran.
-5. Try reload, Android Back, and Close.
+5. Try reload/stop, editable address, Back, Forward from the overflow menu, and Close. Verify the browser chrome matches dark/light settings and does not overlap system bars.
 6. Optionally choose Settings > Interaction > External links > App when link is clicked >
    Open in GeckoView. Normal article links now use the embedded browser.
 7. Verify FreshRSS reading, unread state and synchronization still work.

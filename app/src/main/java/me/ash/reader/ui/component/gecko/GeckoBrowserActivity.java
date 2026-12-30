@@ -7,10 +7,6 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.util.Log;
-import android.view.ViewGroup;
-import android.widget.Button;
-import android.widget.LinearLayout;
-import android.widget.TextView;
 import android.widget.Toast;
 import androidx.activity.ComponentActivity;
 import androidx.activity.OnBackPressedCallback;
@@ -34,10 +30,7 @@ public final class GeckoBrowserActivity extends ComponentActivity {
     private static GeckoRuntime runtime;
     private GeckoSession session;
     private GeckoView geckoView;
-    private Button backButton;
-    private Button testButton;
-    private TextView address;
-    private boolean canGoBack;
+    private GeckoChromeState chrome;
     private String currentUrl;
 
     public static boolean isWebUrl(String url) {
@@ -70,37 +63,16 @@ public final class GeckoBrowserActivity extends ComponentActivity {
 
         try {
             setTitle(R.string.gecko_browser);
-            LinearLayout root = new LinearLayout(this);
-            root.setOrientation(LinearLayout.VERTICAL);
-            int padding = (int) (8 * getResources().getDisplayMetrics().density);
-            LinearLayout toolbar = new LinearLayout(this);
-            toolbar.setOrientation(LinearLayout.HORIZONTAL);
-            toolbar.setPadding(padding, 0, padding, 0);
-            addButton(toolbar, R.string.close, this::finish);
-            backButton = addButton(toolbar, R.string.gecko_back, this::goBackOrClose);
-            backButton.setEnabled(false);
-            addButton(toolbar, R.string.gecko_reload, () -> {
-                if (session != null) session.reload();
-            });
-            testButton = addButton(toolbar, R.string.gecko_script_test, () -> {
-                if (session != null) session.loadUri(TEST_URL);
-            });
-            testButton.setEnabled(false);
-            root.addView(toolbar, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-            address = new TextView(this);
-            address.setText(currentUrl);
-            address.setMaxLines(2);
-            address.setEllipsize(TextUtils.TruncateAt.END);
-            address.setPadding(padding, 0, padding, padding);
-            root.addView(address, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
+            chrome = new GeckoChromeState(currentUrl);
             geckoView = new GeckoView(this);
-            root.addView(geckoView, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-            setContentView(root);
+            GeckoBrowserChrome.install(this, geckoView, chrome,
+                    this::finish,
+                    () -> { if (session != null && chrome.getBackAvailable()) session.goBack(); },
+                    () -> { if (session != null && chrome.getForwardAvailable()) session.goForward(); },
+                    () -> { if (session != null) session.reload(); },
+                    () -> { if (session != null) session.stop(); },
+                    () -> { if (session != null) session.loadUri(TEST_URL); },
+                    url -> { if (session != null && isWebUrl(url)) session.loadUri(url); });
 
             if (runtime == null) runtime = GeckoRuntime.create(getApplicationContext());
             session = new GeckoSession();
@@ -108,8 +80,12 @@ public final class GeckoBrowserActivity extends ComponentActivity {
             session.setNavigationDelegate(new GeckoSession.NavigationDelegate() {
                 @Override
                 public void onCanGoBack(GeckoSession s, boolean available) {
-                    canGoBack = available;
-                    backButton.setEnabled(available);
+                    chrome.setBackAvailable(available);
+                }
+
+                @Override
+                public void onCanGoForward(GeckoSession s, boolean available) {
+                    chrome.setForwardAvailable(available);
                 }
 
                 @Override
@@ -117,7 +93,7 @@ public final class GeckoBrowserActivity extends ComponentActivity {
                         List<GeckoSession.PermissionDelegate.ContentPermission> permissions,
                         Boolean hasUserGesture) {
                     if (url != null) {
-                        address.setText(url);
+                        chrome.setUrl(url);
                         if (isWebUrl(url)) currentUrl = url;
                     }
                 }
@@ -129,6 +105,24 @@ public final class GeckoBrowserActivity extends ComponentActivity {
                         return GeckoResult.fromValue(AllowOrDeny.ALLOW);
                     }
                     return GeckoResult.fromValue(AllowOrDeny.DENY);
+                }
+            });
+            session.setProgressDelegate(new GeckoSession.ProgressDelegate() {
+                @Override
+                public void onPageStart(GeckoSession s, String url) {
+                    chrome.setLoading(true);
+                    chrome.setProgress(0);
+                }
+
+                @Override
+                public void onProgressChange(GeckoSession s, int progress) {
+                    chrome.setProgress(progress);
+                }
+
+                @Override
+                public void onPageStop(GeckoSession s, boolean success) {
+                    chrome.setLoading(false);
+                    chrome.setProgress(100);
                 }
             });
             session.open(runtime);
@@ -144,7 +138,7 @@ public final class GeckoBrowserActivity extends ComponentActivity {
                             "script-test@readyou.local")
                     .accept(extension -> runOnUiThread(() -> {
                         if (!isFinishing() && !isDestroyed()) {
-                            testButton.setEnabled(extension != null);
+                            chrome.setScriptReady(extension != null);
                         }
                     }), error -> runOnUiThread(() -> {
                         Log.w(TAG, "Test extension installation failed", error);
@@ -162,18 +156,8 @@ public final class GeckoBrowserActivity extends ComponentActivity {
         }
     }
 
-    private Button addButton(LinearLayout toolbar, int resource, Runnable action) {
-        Button button = new Button(this);
-        button.setText(resource);
-        button.setAllCaps(false);
-        button.setOnClickListener(view -> action.run());
-        toolbar.addView(button, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        return button;
-    }
-
     private void goBackOrClose() {
-        if (session != null && canGoBack) {
+        if (session != null && chrome != null && chrome.getBackAvailable()) {
             session.goBack();
         } else {
             finish();

@@ -60,6 +60,12 @@
     <string name="gecko_script_test">Script test</string>
     <string name="gecko_browser_error">Unable to start GeckoView.</string>
     <string name="gecko_extension_error">Test extension could not be loaded.</string>
+    <string name="gecko_stop">Stop loading</string>
+    <string name="gecko_forward">Forward</string>
+    <string name="gecko_menu">Browser menu</string>
+    <string name="gecko_copy_link">Copy link</string>
+    <string name="gecko_edit_address">Open webpage</string>
+    <string name="gecko_web_address">Web address</string>
     <string name="all_open_in_browser_tips">Open all articles in the \"%1$s\" group using the default browser</string>
     <string name="all_open_in_browser_toast">Opening all articles in the \"%1$s\" group in the default browser is allowed</string>
     <string name="all_deny_open_in_browser_toast">Opening all articles in the \"%1$s\" group in the default browser is denied</string>
