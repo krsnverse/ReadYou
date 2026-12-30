@@ -96,6 +96,9 @@ object GeckoBrowserChrome {
         activity: ComponentActivity,
         geckoView: GeckoView,
         state: GeckoChromeState,
+        addons: GeckoAddonManager,
+        canReadArticle: Boolean,
+        onReadArticle: Runnable,
         onClose: Runnable,
         onBack: Runnable,
         onForward: Runnable,
@@ -126,6 +129,9 @@ object GeckoBrowserChrome {
                         context = activity,
                         geckoView = geckoView,
                         state = state,
+                        addons = addons,
+                        canReadArticle = canReadArticle,
+                        onReadArticle = onReadArticle::run,
                         onClose = onClose::run,
                         onBack = onBack::run,
                         onForward = onForward::run,
@@ -146,6 +152,9 @@ private fun GeckoBrowserScreen(
     context: Context,
     geckoView: GeckoView,
     state: GeckoChromeState,
+    addons: GeckoAddonManager,
+    canReadArticle: Boolean,
+    onReadArticle: () -> Unit,
     onClose: () -> Unit,
     onBack: () -> Unit,
     onForward: () -> Unit,
@@ -155,6 +164,7 @@ private fun GeckoBrowserScreen(
     onNavigate: (String) -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
+    var addonsOpen by remember { mutableStateOf(false) }
     var addressDialog by remember { mutableStateOf(false) }
     var input by remember { mutableStateOf("") }
     val visibleHost = remember(state.url) {
@@ -247,6 +257,16 @@ private fun GeckoBrowserScreen(
                             },
                         )
                         HorizontalDivider()
+                        if (canReadArticle) DropdownMenuItem(
+                            text = { Text("Read in Read You") },
+                            enabled = !state.loading,
+                            onClick = { menuOpen = false; onReadArticle() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Add-ons") },
+                            leadingIcon = { Icon(Icons.Rounded.Extension, null) },
+                            onClick = { menuOpen = false; addonsOpen = true; addons.refresh() },
+                        )
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.gecko_script_test)) },
                             leadingIcon = { Icon(Icons.Rounded.Extension, null) },
@@ -279,6 +299,7 @@ private fun GeckoBrowserScreen(
         }
     }
 
+    GeckoAddonDialogs(addons, addonsOpen, onDismiss = { addonsOpen = false })
     if (addressDialog) {
         val destination = input.trim().let {
             if (it.contains("://")) it else "https://$it"

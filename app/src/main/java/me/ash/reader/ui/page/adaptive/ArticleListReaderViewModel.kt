@@ -13,7 +13,9 @@ import kotlin.collections.any
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -316,7 +318,18 @@ constructor(
         }
     }
 
+    private var fullContentJob: Job? = null
+
+    fun renderBrowserContent(articleId: String, html: String) {
+        if (_readerState.value.articleId != articleId || html.isBlank()) return
+        fullContentJob?.cancel()
+        _readerState.update {
+            if (it.articleId == articleId) it.copy(content = ReaderState.FullContent(html)) else it
+        }
+    }
+
     fun clearReadingData() {
+        fullContentJob?.cancel()
         _readingUiState.update { ReadingUiState() }
         _readerState.update { ReaderState() }
     }
@@ -337,6 +350,7 @@ constructor(
     }
 
     fun renderDescriptionContent() {
+        fullContentJob?.cancel()
         _readerState.update {
             it.copy(
                 content = ReaderState.Description(content = currentArticle?.rawDescription ?: "")
@@ -345,24 +359,27 @@ constructor(
     }
 
     fun renderFullContent() {
-        val fetchJob =
-            viewModelScope.launch {
-                readerCacheHelper
-                    .readOrFetchFullContent(currentArticle!!)
-                    .onSuccess { content ->
-                        _readerState.update {
-                            it.copy(content = ReaderState.FullContent(content = content))
-                        }
+        val article = currentArticle ?: return
+        fullContentJob?.cancel()
+        val fetchJob = viewModelScope.launch {
+            readerCacheHelper.readOrFetchFullContent(article)
+                .onSuccess { content ->
+                    coroutineContext.ensureActive()
+                    _readerState.update {
+                        if (it.articleId == article.id) it.copy(content = ReaderState.FullContent(content)) else it
                     }
-                    .onFailure { th ->
-                        _readerState.update {
-                            it.copy(content = ReaderState.Error(th.message.toString()))
-                        }
+                }
+                .onFailure { th ->
+                    coroutineContext.ensureActive()
+                    _readerState.update {
+                        if (it.articleId == article.id) it.copy(content = ReaderState.Error(th.message.toString())) else it
                     }
-            }
+                }
+        }
+        fullContentJob = fetchJob
         viewModelScope.launch {
             delay(100L)
-            if (fetchJob.isActive) {
+            if (fetchJob.isActive && fullContentJob == fetchJob && _readerState.value.articleId == article.id) {
                 setLoading()
             }
         }

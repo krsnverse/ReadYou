@@ -1,5 +1,8 @@
 package me.ash.reader.ui.page.home.reading
 
+import android.app.Activity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -42,6 +45,7 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 import kotlinx.coroutines.launch
 import me.ash.reader.R
+import me.ash.reader.ui.component.gecko.GeckoBrowserActivity
 import me.ash.reader.infrastructure.android.TextToSpeechManager
 import me.ash.reader.infrastructure.preference.LocalPullToSwitchArticle
 import me.ash.reader.infrastructure.preference.LocalReadingAutoHideToolbar
@@ -75,6 +79,13 @@ fun ReadingPage(
     val readerState = viewModel.readerStateStateFlow.collectAsStateValue()
     val boldCharacters = LocalReadingBoldCharacters.current
     val coroutineScope = rememberCoroutineScope()
+    val browserLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val id = result.data?.getStringExtra(GeckoBrowserActivity.RESULT_ARTICLE_ID)
+            val html = result.data?.getStringExtra(GeckoBrowserActivity.RESULT_ARTICLE_HTML)
+            if (id != null && !html.isNullOrBlank()) viewModel.renderBrowserContent(id, html)
+        }
+    }
 
     var isReaderScrollingDown by remember { mutableStateOf(false) }
     var showFullScreenImageViewer by remember { mutableStateOf(false) }
@@ -112,6 +123,11 @@ fun ReadingPage(
                         navigationAction = navigationAction,
                         onNavButtonClick = onNavAction,
                         onNavigateToStylePage = onNavigateToStylePage,
+                        onOpenBrowser = { url ->
+                            readerState.articleId?.let { id ->
+                                browserLauncher.launch(GeckoBrowserActivity.readerIntent(context, url, id))
+                            }
+                        },
                     )
                 }
 

@@ -63,6 +63,7 @@ fun TopBar(
     navigationAction: NavigationAction,
     onClick: (() -> Unit)? = null,
     onNavButtonClick: (NavigationAction) -> Unit = {},
+    onOpenBrowser: ((String) -> Unit)? = null,
     onNavigateToStylePage: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -131,7 +132,10 @@ fun TopBar(
                                 contentDescription = stringResource(R.string.open_in_gecko),
                                 tint = MaterialTheme.colorScheme.onSurface,
                             ) {
-                                link?.let { GeckoBrowserActivity.open(context, it) }
+                                link?.let { url ->
+                                    if (onOpenBrowser != null) onOpenBrowser(url)
+                                    else GeckoBrowserActivity.open(context, url)
+                                }
                             }
                         }
                         FeedbackIconButton(

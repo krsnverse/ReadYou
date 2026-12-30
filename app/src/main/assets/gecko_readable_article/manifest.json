@@ -1,0 +1,28 @@
+{
+  "manifest_version": 2,
+  "name": "Read You visible article",
+  "version": "1.0.0",
+  "description": "Transfers readable article text locally to the native reader on explicit request.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "readable-article@readyou.local"
+    }
+  },
+  "permissions": [
+    "nativeMessaging",
+    "nativeMessagingFromContent"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*/*",
+        "http://*/*"
+      ],
+      "js": [
+        "reader.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ]
+}
