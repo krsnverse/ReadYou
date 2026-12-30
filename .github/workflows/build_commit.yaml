@@ -21,13 +21,11 @@ jobs:
                   compiler=$(find "$root/wrapper/dists" -name 'kotlin-compiler-embeddable-*.jar' -print -quit)
                   lib=$(dirname "$compiler")
                   jsoup=$(find "$root/caches" -name 'jsoup-1.18.3.jar' -print -quit)
-                  junit=$(find "$root" -name 'junit-4.13.2.jar' -print -quit)
-                  hamcrest=$(find "$root" -name 'hamcrest-core-*.jar' -print -quit)
                   stdlib=$(find "$lib" -name 'kotlin-stdlib-[0-9]*.jar' -print -quit)
-                  cp="$jsoup:$junit:$hamcrest:$stdlib"
+                  cp="$jsoup:$stdlib"
                   pkg=me/ash/reader/ui/page/home/reading
                   java -cp "$lib/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -cp "$cp" -d /tmp/reader-tests "app/src/main/java/$pkg/ArticleText.kt" "app/src/test/java/$pkg/ReaderCleanupTest.kt"
-                  java -cp "/tmp/reader-tests:$cp" org.junit.runner.JUnitCore me.ash.reader.ui.page.home.reading.ReaderCleanupTest
+                  java -cp "/tmp/reader-tests:$cp" me.ash.reader.ui.page.home.reading.ReaderCleanupTestKt
 
             - uses: actions/upload-artifact@v4
               with:

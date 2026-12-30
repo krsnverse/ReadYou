@@ -30,8 +30,8 @@ internal fun cleanReadingHtml(html: String, author: String?, url: String?, sourc
         val shortLinks = items.count { item ->
             label(item).length in 1..24 && linked(item) && item.selectFirst("img,sup,code") == null
         }
-        if (items.size >= 5 && shortLinks == items.size && list.tagName() == "ul" &&
-            list.selectFirst("li[id],ol,ul ul") == null && list.previousElementSibling()?.tagName() !in listOf("h2","h3","h4")) {
+        if (list.previousElementSiblings().none { it.tagName() == "p" && it.text().length > 55 } && items.size >= 5 && shortLinks == items.size && list.tagName() == "ul" &&
+            list.selectFirst("li[id],li ol,li ul") == null && list.previousElementSibling()?.tagName() !in listOf("h2","h3","h4")) {
             list.remove()
             continue
         }
@@ -45,7 +45,7 @@ internal fun cleanReadingHtml(html: String, author: String?, url: String?, sourc
     }
     for (e in body.select("h1,h2,h3,h4,h5,p,div,strong,b,li,a,span")) {
         if (e.ownerDocument() !== doc || e.children().size > 12 ||
-            e.selectFirst("p,div,ul,ol,table,figure,video,blockquote") != null || protected(e)) continue
+            e.children().any { it.selectFirst("p,div,ul,ol,table,figure,video,blockquote") != null } || protected(e)) continue
         val t = label(e)
         if (t in setOf("by:", "date:", "read in app", "download now", "open in app", "download the app", "advertisement", "advertisements", "continue reading below", "ad ends in") ||
             (hindu && t.matches(Regex("""published\s*[-–—:]\s*.{1,100}\d{4}.*\bist\b.{0,50}""")))) {
@@ -76,7 +76,7 @@ internal fun cleanReadingHtml(html: String, author: String?, url: String?, sourc
                 links.any { it.text().matches(Regex("""^\d+\s*\p{L}.{0,75}""")) }) e.remove()
             continue
         }
-        if (e.selectFirst("div,p,ul,ol,h2,h3") != null) continue
+        if (e.children().any { it.selectFirst("div,p,ul,ol,h2,h3") != null }) continue
         if (e.tagName() == "li" && linked(e) && t.matches(Regex("""^\d+\s*\p{L}.{0,75}""")) &&
             !e.hasAttr("id") && e.closest(".references,.footnotes") == null) {
             val list = e.parent()
