@@ -123,6 +123,7 @@ kotlin {
 aboutLibraries { excludeFields = arrayOf("generated") }
 
 dependencies {
+    implementation("org.jsoup:jsoup:1.18.3")
     // Embedded Gecko browser (stable, pinned version)
     implementation("org.mozilla.geckoview:geckoview:162.0.20261218144139")
     // GeckoView brings an older Guava transitively through Media3.

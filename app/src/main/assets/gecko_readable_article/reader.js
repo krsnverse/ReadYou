@@ -23,35 +23,48 @@
       return {error:"The page asks for access or has an open dialog. Sign in and open the article first."};
     }
     const candidates = Array.from(document.querySelectorAll("article, [itemprop=articleBody], main, [role=main], .article-body, .field-name-body, .field--name-body, .story-content, .post-content, .article-content, .node-content, body"));
-    let best = [];
-    let bestSize = 0;
-    for (const root of candidates) {
-      if (root === document.body && bestSize >= 300) continue;
-      if (root !== document.body && !visible(root)) continue;
-      const blocks = [];
-      let size = 0;
-      for (const el of root.querySelectorAll("p, h2, h3, h4, blockquote, li, img, figcaption, pre, tr, div, span")) {
-        if (el.closest("header,.advertisement,.ads,.comments,#comments,.social-share,[role=banner]")) continue;
-        if (el.matches("div,span") && (el.closest("p,li,blockquote,h2,h3,h4,td,th,figcaption,pre") || el.querySelector("div,p,li,h2,h3,h4,blockquote,table") || el.textContent.trim().length < 85 || (el.matches("span") && el.parentElement.matches("div")))) continue;
-        if (!visible(el) || el.querySelector("p, h2, h3, h4, blockquote, li")) continue;
-        if (el.matches("img")) {
-          const src = el.currentSrc || el.src;
-          if (el.width >= 100 && /^https:/.test(src) && src.length < 2048 && !/logo|banner|advertisement/i.test(src))
-            blocks.push({tag:"img",text:src});
-          continue;
-        }
-        const text = el.innerText.trim();
-        if (!text) continue;
-        if (size + text.length > limit) return {error:"Article exceeds the transfer limit. Continue in browser."};
-        blocks.push({tag:el.matches("div,span,li,tr")?"p":el.matches("figcaption")?"em":el.tagName.toLowerCase(),text:el.matches("li")?"• "+text:text});
-        size += text.length;
+    const noise = /^(?:a\s*\+\s*\|?\s*a\s*\|?\s*a\s*[-−]|listen to (?:this|the) article(?:\s*[\d: ]+)?|reader mode|download pdf version|share this article|advertisement|show all \d+ sections|download article|skip to content)$/i;
+    const ignored = 'nav,footer,aside,form,dialog,button,script,style,noscript,select,input,textarea,svg,[role=button],[role=navigation],[role=dialog],.ads,.advertisement,.comments,#comments,.social-share,.share-buttons,.font-size,.newsletter,.related-posts';
+    function build(node, parent) {
+      if(node.nodeType===3) {parent.append(node.data);return;}
+      if(node.nodeType!==1 || node.matches(ignored) || !visible(node)) return;
+      let tag=node.localName;
+      if(tag==='h1') return;
+      if(node.textContent.length<140 && noise.test(node.textContent.trim())) return;
+      if(tag==='img'){
+        const src=node.currentSrc||node.dataset.src||node.src;
+        if(!/^https:/.test(src)||node.width<90||/logo|banner|advertisement/i.test(src))return;
+        const img=document.createElement('img');img.src=src;img.alt=node.alt||'';parent.append(img);return;
       }
-      if (size > bestSize) { best = blocks; bestSize = size; }
+      if(tag==='video'||tag==='iframe'){
+        const src=node.currentSrc||node.src||node.querySelector('source')?.src;
+        if(tag==='iframe'&&!/youtube|vimeo|video|player/i.test(src||''))return;
+        const link=document.createElement('a');link.href=/^https:/.test(src)?src:location.href;
+        link.textContent='▶ Watch video';const p=document.createElement('p');p.append(link);parent.append(p);return;
+      }
+      if(tag==='b') tag='strong';
+      if(tag==='i') tag='em';
+      if(!/^(p|br|hr|h[234]|blockquote|pre|code|em|strong|sub|sup|ul|ol|li|a|figure|figcaption|table|caption|thead|tbody|tfoot|tr|th|td)$/.test(tag))
+        tag=node.matches('div,section')&&!node.querySelector('div,section,p,table,ul,ol,blockquote,h2,h3,figure')?'p':'span';
+      const out=document.createElement(tag);
+      if(tag==='a' && /^https?:/.test(node.href))out.href=node.href;
+      if(tag==='td'||tag==='th')for(const key of ['colspan','rowspan'])if(node.hasAttribute(key))out.setAttribute(key,node.getAttribute(key));
+      for(const child of node.childNodes)build(child,out);
+      if(tag==='span')parent.append(...Array.from(out.childNodes));else parent.append(out);
     }
-    if (bestSize < 300 || best.filter(b => b.tag === "p").length < 2) {
-      return {error:"No substantial readable article was found on this page."};
+    const ranked=candidates.filter(r=>r!==document.body && visible(r)).map(r=>{
+      const score=Array.from(r.querySelectorAll('p')).reduce((sum,p)=>sum+(p.closest(ignored)?0:p.innerText.trim().length),0);
+      return {r,score:score*(r.matches('[itemprop=articleBody],.article-body,.field-name-body,.field--name-body,.story-content,.post-content,.article-content')?1.4:r.matches('article')?1.2:1)};
+    }).sort((a,b)=>b.score-a.score);
+    for(const root of [...ranked.map(x=>x.r),document.body]){
+      const box=document.createElement('div');
+      for(const n of root.childNodes) build(n,box);
+      for(const n of box.querySelectorAll('p,h2,h3,h4,li'))if(noise.test(n.textContent.trim()))n.remove();
+      if(box.textContent.trim().length<300||box.querySelectorAll('p').length<2)continue;
+      if(box.innerHTML.length>180000)return {error:'Article too large for reader transfer.'};
+      return {html:box.innerHTML};
     }
-    return {blocks:best};
+    return {error:'No readable article yet. Wait for the page to finish loading.'};
   }
   let tries = 0;
   function connect() {
@@ -66,7 +79,7 @@
       let previous = "";
       for (let pass = 0; pass < 6; pass++) {
         const result = capture();
-        const fingerprint = JSON.stringify(result.blocks);
+        const fingerprint = result.html;
         if (result.error || previous === fingerprint) {
           port.postMessage({token:message.token, ...result});
           return;

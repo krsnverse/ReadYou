@@ -176,6 +176,11 @@ public final class GeckoBrowserActivity extends ComponentActivity {
                 Uri.parse(b).buildUpon().fragment(null).build());
     }
 
+    private String approvedPage;
+    private boolean confirming;
+    private boolean canRead(String url) {
+        return samePublisher(originalUrl, url) || (approvedPage != null && samePage(approvedPage, url));
+    }
     private boolean automatic;
     private int attempts;
     private final Runnable retry = this::tryCapture;
@@ -187,8 +192,19 @@ public final class GeckoBrowserActivity extends ComponentActivity {
     }
     private void tryCapture() {
         if (session == null || isFinishing() || captureToken != null) return;
-        if (articleId == null || !samePublisher(originalUrl, chrome.getUrl())) {
-            Toast.makeText(this, "Open the original publisher's article after signing in.", Toast.LENGTH_LONG).show();
+        String url = chrome.getUrl();
+        if (articleId == null || !isWebUrl(url) || !"https".equalsIgnoreCase(Uri.parse(url).getScheme())) return;
+        if (!canRead(url)) {
+            if (confirming || articlePort == null || !samePage(url, articlePort.sender.url)) return;
+            confirming = true;
+            new android.app.AlertDialog.Builder(this)
+                .setTitle("Read this redirected page?")
+                .setMessage("Use the visible article from " + Uri.parse(url).getHost() + " as the offline copy for this feed item?")
+                .setPositiveButton("Read article", (dialog, which) -> {
+                    if (samePage(url, chrome.getUrl())) { approvedPage = url; requestArticle(); }
+                })
+                .setNegativeButton("Stay here", (dialog, which) -> automatic = false)
+                .setOnDismissListener(dialog -> confirming = false).show();
             return;
         }
         if (articlePort == null || !samePage(chrome.getUrl(), articlePort.sender.url)) {
@@ -217,14 +233,14 @@ public final class GeckoBrowserActivity extends ComponentActivity {
         session.getWebExtensionController().setMessageDelegate(extension, new WebExtension.MessageDelegate() {
             @Override public void onConnect(WebExtension.Port port) {
                 if (port.sender.session != session || !port.sender.isTopLevel()
-                        || !samePublisher(originalUrl, port.sender.url)) {
+                        || !isWebUrl(port.sender.url) || !"https".equalsIgnoreCase(Uri.parse(port.sender.url).getScheme())) {
                     port.disconnect();
                     return;
                 }
                 articlePort = port;
                 if (automatic) {
                     handler.removeCallbacks(retry);
-                    handler.postDelayed(retry, 1800);
+                    handler.postDelayed(retry, 2600);
                 }
                 port.setDelegate(new WebExtension.PortDelegate() {
                     @Override public void onDisconnect(WebExtension.Port disconnected) {
@@ -232,7 +248,7 @@ public final class GeckoBrowserActivity extends ComponentActivity {
                     }
                     @Override public void onPortMessage(Object message, WebExtension.Port sender) {
                         if (sender != articlePort || !(message instanceof JSONObject)
-                                || captureToken == null || !samePublisher(originalUrl, chrome.getUrl())
+                                || captureToken == null || !canRead(chrome.getUrl())
                                 || !samePage(chrome.getUrl(), sender.sender.url)) return;
                         JSONObject result = (JSONObject) message;
                         if (!captureToken.equals(result.optString("token"))) return;
@@ -242,27 +258,18 @@ public final class GeckoBrowserActivity extends ComponentActivity {
                             Toast.makeText(GeckoBrowserActivity.this, result.optString("error"), Toast.LENGTH_LONG).show();
                             return;
                         }
-                        JSONArray blocks = result.optJSONArray("blocks");
-                        if (blocks == null) return;
-                        StringBuilder html = new StringBuilder();
-                        int length = 0;
-                        for (int i = 0; i < blocks.length(); i++) {
-                            JSONObject entry = blocks.optJSONObject(i);
-                            if (entry == null) continue;
-                            String value = entry.optString("text");
-                            length += value.length();
-                            if (length > 150000) { html.setLength(0); break; }
-                            if ("img".equals(entry.optString("tag"))) {
-                                Uri image = Uri.parse(value);
-                                if ("https".equals(image.getScheme()) && image.getHost() != null && image.getUserInfo() == null)
-                                    html.append("<img src=\"").append(TextUtils.htmlEncode(value)).append("\">");
-                                continue;
-                            }
-                            String tag = entry.optString("tag");
-                            if (!tag.matches("p|h2|h3|h4|blockquote|pre|em|strong")) tag = "p";
-                            html.append("<").append(tag).append(">").append(TextUtils.htmlEncode(value))
-                                    .append("</").append(tag).append(">");
+                        String source = result.optString("html");
+                        if (source.length() > 220000) {
+                            Toast.makeText(GeckoBrowserActivity.this, "Article too large for reader transfer", Toast.LENGTH_LONG).show();
+                            return;
                         }
+                        org.jsoup.safety.Safelist safe = new org.jsoup.safety.Safelist()
+                            .addTags("p","br","hr","h2","h3","h4","blockquote","pre","code","em","strong","sub","sup","ul","ol","li","a","img","figure","figcaption","table","caption","thead","tbody","tfoot","tr","th","td")
+                            .addAttributes("a","href").addProtocols("a","href","https","http")
+                            .addAttributes("img","src","alt").addProtocols("img","src","https")
+                            .addAttributes("td","colspan","rowspan").addAttributes("th","colspan","rowspan");
+                        String html = org.jsoup.Jsoup.clean(source, safe);
+                        int length = org.jsoup.Jsoup.parseBodyFragment(html).text().length();
                         if (length < 300 || html.length() == 0 || html.length() > 180000) {
                             Toast.makeText(GeckoBrowserActivity.this, "No readable article, or the article is too large.", Toast.LENGTH_LONG).show();
                             return;
@@ -350,7 +357,7 @@ public final class GeckoBrowserActivity extends ComponentActivity {
                         Boolean hasUserGesture) {
                     if (url != null) {
                         chrome.setUrl(url);
-                        if (!url.equals(currentUrl)) captureToken = null;
+                        if (!url.equals(currentUrl)) { captureToken = null; approvedPage = null; }
                         if (isWebUrl(url)) currentUrl = url;
                     }
                 }
