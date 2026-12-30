@@ -28,3 +28,7 @@ FreshRSS synchronization and other browser options remain unchanged.
 - GeckoView is included in the APK, so download size will increase substantially.
 - This branch preserves the existing application ID, so installation can update the
   baseline build if the signing key matches. Keep a copy of the unmodified APK.
+
+This branch uses compile SDK 37, Android Gradle Plugin 9.2, Gradle 9.4.1 and the
+legacy DSL opt-out flags to support the current GeckoView release. The minimum and
+target Android versions remain unchanged.
