@@ -60,6 +60,16 @@ import org.jsoup.nodes.Element
 import org.jsoup.nodes.Node
 import org.jsoup.nodes.TextNode
 
+internal class SpeechBlock(val blocks: List<String>, val index: Int) {
+    var layout: androidx.compose.ui.text.TextLayoutResult? = null
+    fun remaining(clipped: Int): String {
+        val result = layout
+        val start = if (result != null && clipped > 0 && result.lineCount > 0)
+            result.getLineStart(result.getLineForVerticalPosition(clipped.toFloat())) else 0
+        return blocks[index].drop(start) + "\n" + blocks.drop(index + 1).joinToString("\n")
+    }
+}
+
 fun LazyListScope.htmlFormattedText(
     inputStream: InputStream,
     subheadUpperCase: Boolean = false,
@@ -89,8 +99,11 @@ private fun LazyListScope.formatBody(
     onLinkClick: (String) -> Unit,
     baseUrl: String,
 ) {
+    val blocks = mutableListOf<String>()
     val composer = TextComposer { paragraphBuilder ->
-        item {
+        val speech = SpeechBlock(blocks, blocks.size)
+        blocks.add(paragraphBuilder.plainText())
+        item(contentType = speech) {
             val textLinkStyles = textLinkStyles()
             val paragraph =
                 paragraphBuilder.toAnnotatedString().mapAnnotations {
@@ -114,6 +127,7 @@ private fun LazyListScope.formatBody(
 
             Text(
                 text = paragraph,
+                onTextLayout = { speech.layout = it },
                 style = textStyle,
                 modifier =
                     Modifier.width(contentWidth).padding(horizontal = textHorizontalPadding().dp),

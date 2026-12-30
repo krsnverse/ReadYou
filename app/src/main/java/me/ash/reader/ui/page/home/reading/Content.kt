@@ -52,7 +52,7 @@ fun Content(
 ) {
     val context = LocalContext.current
     val displayHtml = androidx.compose.runtime.remember(content, author, link) {
-        cleanReadingHtml(content, author, link)
+        cleanReadingHtml(content, author, link, feedName)
     }
     val subheadUpperCase = LocalReadingSubheadUpperCase.current
     val renderer = LocalReadingRenderer.current
@@ -155,7 +155,7 @@ fun Content(
 
 
 // Clean the display copy only. Cached originals remain available.
-internal fun cleanReadingHtml(html: String, author: String?, url: String?): String {
+internal fun cleanReadingHtml(html: String, author: String?, url: String?, source: String = ""): String {
     if ('<' !in html) return html
     val doc = org.jsoup.Jsoup.parseBodyFragment(html)
     doc.outputSettings().prettyPrint(false)
@@ -173,6 +173,48 @@ internal fun cleanReadingHtml(html: String, author: String?, url: String?): Stri
         return links.isNotEmpty() && links.sumOf { it.text().length } >= e.text().length * 0.85
     }
     val hindu = url.orEmpty().contains("thehindu.com", true)
+        || source.startsWith("The Hindu", true)
+    val menu = "live now|news|business|entertainment|life & style|society|technology|videos|sport|cities|states|science|chennai|delhi|bengaluru|hyderabad|movies|food|children|data|kochi|books|education|podcast|brandhub".split('|').toSet()
+    fun label(e: org.jsoup.nodes.Element) = e.text().replace(Regex("""[\u200B-\u200D\uFEFF\u00A0]"""), " ").trim().lowercase()
+    body.select("nav,[role=navigation],[role=menu],.social-share,.share-buttons,.advertisement,.ad-slot,.related-stories,.recommended-stories").remove()
+    for (list in body.select("ul,ol")) {
+        if (list.closest("table,blockquote,.references,.footnotes") != null) continue
+        val items = list.children().filter { it.tagName() == "li" }
+        // Compact menus are predominantly short standalone links, unlike prose or citations.
+        val shortLinks = items.count { item ->
+            label(item).length in 1..24 && linked(item) && item.selectFirst("img,sup,code") == null
+        }
+        if (items.size >= 5 && shortLinks == items.size && list.tagName() == "ul" &&
+            list.selectFirst("li[id],ol,ul ul") == null && list.previousElementSibling()?.tagName() !in listOf("h2","h3","h4")) {
+            list.remove()
+            continue
+        }
+        val hits = items.filter { label(it) in menu }
+        if (hits.size >= (if (hindu) 3 else 6) && hits.size * 2 >= items.size) {
+            hits.forEach { it.remove() }
+        }
+    }
+    body.select(".author-bio,.about-the-author,.author-description,.app-download,.download-app").forEach {
+        if (it.text().length < 1000 && !protected(it)) it.remove()
+    }
+    for (e in body.select("h1,h2,h3,h4,h5,p,div,strong,b,li,a,span")) {
+        if (e.ownerDocument() !== doc || e.children().size > 12 ||
+            e.selectFirst("p,div,ul,ol,table,figure,video,blockquote") != null || protected(e)) continue
+        val t = label(e)
+        if (t in setOf("by:", "date:", "read in app", "download now", "open in app", "download the app", "advertisement", "advertisements", "continue reading below", "ad ends in") ||
+            (hindu && t.matches(Regex("""published\s*[-–—:]\s*.{1,100}\d{4}.*\bist\b.{0,50}""")))) {
+            e.remove()
+        } else if (t.matches(Regex("""about the authors?[\s.:…]*"""))) {
+            val next = e.nextElementSibling()
+            if (next != null && next.tagName() == "p" && next.text().length < 650 && !protected(next) &&
+                next.text().contains(Regex("""(?i)\b(is (?:a|an|the)|writes for|journalist|correspondent|editor|reporter)\b"""))) next.remove()
+            e.remove()
+        } else if (t.startsWith("about the author:") && t.length < 650) e.remove()
+        else if (e.tagName() in listOf("h1","h2","h3","h4","h5") && (t.length >= 95 || hindu && t.length >= 55)) {
+            e.tagName("p")
+            e.select("b,strong").toList().forEach { it.unwrap() }
+        }
+    }
     for (e in body.select("h1,h2,h3,h4,h5,p,div,strong,b,li,ul,ol,a").toList()) {
         if (e.ownerDocument() !== doc || e.children().size > 80) continue
         val t = e.text().trim()
@@ -231,5 +273,8 @@ internal fun cleanReadingHtml(html: String, author: String?, url: String?): Stri
         if (parent != null && parent.tagName() in listOf("b","strong") && parent.text() == a.text()) parent.unwrap()
         a.unwrap()
     }
-    return body.html().ifBlank { html }
+    for (e in body.select("li,ul,ol").toList().asReversed()) {
+        if (label(e).trim('•','·','-', ' ').isEmpty() && e.selectFirst("figure,table,video,audio,math,iframe,img[src]") == null) e.remove()
+    }
+    return body.html()
 }

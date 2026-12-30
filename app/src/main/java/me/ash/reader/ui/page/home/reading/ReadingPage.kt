@@ -80,6 +80,18 @@ fun ReadingPage(
     val isPullToSwitchArticleEnabled = LocalPullToSwitchArticle.current.value
     val readingUiState = viewModel.readingUiState.collectAsStateValue()
     val readerState = viewModel.readerStateStateFlow.collectAsStateValue()
+    val activeList = remember(readerState.articleId, readerState.content) { arrayOfNulls<LazyListState>(1) }
+    fun speakVisible() {
+        val visible = activeList[0]?.layoutInfo?.visibleItemsInfo.orEmpty()
+        val spoken = visible.firstNotNullOfOrNull { item ->
+            (item.contentType as? me.ash.reader.ui.component.reader.SpeechBlock)
+                ?.remaining((-item.offset).coerceAtLeast(0))?.takeIf { it.isNotBlank() }
+        }
+        if (spoken != null) viewModel.textToSpeechManager.readRendered(spoken)
+        else viewModel.textToSpeechManager.readHtml(cleanReadingHtml(
+            readerState.content.text.orEmpty(), readerState.author, readerState.link, readerState.feedName
+        ))
+    }
     val boldCharacters = LocalReadingBoldCharacters.current
     val coroutineScope = rememberCoroutineScope()
     var background by remember { mutableStateOf<GeckoBrowserActivity.BackgroundReader?>(null) }
@@ -223,7 +235,7 @@ fun ReadingPage(
                         },
                         label = "",
                     ) {
-                        remember { it }
+                        it
                             .run {
                                 val state =
                                     rememberPullToLoadState(
@@ -252,6 +264,9 @@ fun ReadingPage(
                                         LazyListState()
                                     }
 
+                                androidx.compose.runtime.SideEffect {
+                                    if (articleId == readerState.articleId && content == readerState.content) activeList[0] = listState
+                                }
                                 val scrollState = rememberScrollState()
                                 val isAtTop = scrollState.value == 0 && listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
                                 LaunchedEffect(articleId, isAtTop) {
@@ -323,7 +338,12 @@ fun ReadingPage(
                                             onOpenLink = { url ->
                                                 // Headline and exact original article links retain the native-reader result path.
                                                 // Other HTTP(S) links still open Gecko, but cannot replace this article's content.
-                                                if (url.startsWith("https://") && url.toUri().path.orEmpty().lowercase().let { it.endsWith(".mp4") || it.endsWith(".webm") || it.endsWith(".mp3") || it.endsWith(".m3u8") }) {
+                                                val youtube = youtubeWatchUrl(url)
+                                                if (youtube != null) {
+                                                    runCatching {
+                                                        context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, youtube.toUri()))
+                                                    }.onFailure { GeckoBrowserActivity.open(context, youtube) }
+                                                } else if (url.startsWith("https://") && url.toUri().path.orEmpty().lowercase().let { it.endsWith(".mp4") || it.endsWith(".webm") || it.endsWith(".mp3") || it.endsWith(".m3u8") }) {
                                                     android.app.AlertDialog.Builder(context)
                                                         .setTitle("Media")
                                                         .setItems(arrayOf("Play here", "Open in GeckoView", "Download", "Open with…")) { _, action ->
@@ -394,9 +414,7 @@ fun ReadingPage(
                         },
                         onBoldCharacters = { (!boldCharacters).put(context, coroutineScope) },
                         onReadAloud = {
-                            viewModel.textToSpeechManager.readHtml(
-                                cleanReadingHtml(readerState.content.text ?: return@BottomBar, readerState.author, readerState.link)
-                            )
+                            speakVisible()
                         },
                         ttsButton = {
                             TtsButton(
@@ -408,9 +426,7 @@ fun ReadingPage(
                                         }
 
                                         TextToSpeechManager.State.Idle -> {
-                                            viewModel.textToSpeechManager.readHtml(
-                                                cleanReadingHtml(readerState.content.text ?: "", readerState.author, readerState.link)
-                                            )
+                                            speakVisible()
                                         }
 
                                         is TextToSpeechManager.State.Reading -> {
@@ -469,4 +485,21 @@ private fun playReaderMedia(context: android.content.Context, url: String) {
     player.setMediaController(android.widget.MediaController(context).apply { setAnchorView(player) })
     player.setVideoURI(android.net.Uri.parse(url))
     player.start()
+}
+
+
+internal fun youtubeWatchUrl(url: String): String? {
+    val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return null
+    if (uri.scheme !in listOf("http","https")) return null
+    val host = uri.host?.lowercase()?.removePrefix("www.") ?: return null
+    val path = uri.path.orEmpty().trim('/').split('/')
+    val id = when {
+        host == "youtu.be" -> path.firstOrNull()
+        host !in setOf("youtube.com","youtube-nocookie.com","m.youtube.com","music.youtube.com") -> null
+        path.first() in listOf("embed","shorts","live","v") -> path.getOrNull(1)
+        path.first() == "watch" -> uri.query?.split('&')?.firstOrNull { it.startsWith("v=") }?.drop(2)
+        else -> null
+    } ?: return null
+    if (!id.matches(Regex("[a-zA-Z0-9_-]{11}"))) return null
+    return "https://www.youtube.com/watch?v=" + id
 }

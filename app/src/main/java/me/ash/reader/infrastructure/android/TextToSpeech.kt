@@ -107,6 +107,10 @@ class TextToSpeechManager @Inject constructor(
         dialog.show()
     }
 
+    fun readRendered(text: String) {
+        coroutineScope.launch { readText(text.replace('\uFFFC', ' ')) }
+    }
+
     fun readHtml(htmlContent: String) {
         coroutineScope.launch {
             val plainText = Html.fromHtml(htmlContent, Html.FROM_HTML_MODE_LEGACY).toString()
@@ -144,7 +148,9 @@ class TextToSpeechManager @Inject constructor(
             }
         }
 
-        val textSegments = text.split("\n").filterNot { it.isBlank() }
+        val textSegments = text.lines().filterNot { it.isBlank() }
+            .flatMap { it.chunked(TextToSpeech.getMaxSpeechInputLength().coerceAtMost(3500)) }
+        if (textSegments.isEmpty()) { state = State.Idle; return }
         val total = textSegments.size
         state = State.Reading(0, total)
 

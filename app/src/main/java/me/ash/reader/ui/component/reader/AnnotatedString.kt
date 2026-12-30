@@ -88,6 +88,8 @@ class AnnotatedParagraphStringBuilder {
         builder.append(char)
     }
 
+    fun plainText(): String = builder.toAnnotatedString().text
+
     @Composable
     fun toAnnotatedString(): AnnotatedString {
         val poppedComposableStyles = poppedComposableStyles.cleanup()
