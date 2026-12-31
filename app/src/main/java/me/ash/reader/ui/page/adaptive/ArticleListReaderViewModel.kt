@@ -281,20 +281,12 @@ constructor(
             val itemByIndex =
                 listIndex?.let { snapshotList.getOrNull(it) as? ArticleFlowItem.Article }
 
-            val itemFromList =
-                if (itemByIndex != null && itemByIndex.articleWithFeed.article.id != articleId) {
-                    itemByIndex
-                } else {
-                    snapshotList.find { item ->
-                        item is ArticleFlowItem.Article &&
-                            item.articleWithFeed.article.id == articleId
-                    } as? ArticleFlowItem.Article
-                }
-
-            val item =
-                itemByIndex?.articleWithFeed
-                    ?: (itemFromList?.articleWithFeed
-                        ?: rssService.get().findArticleById(articleId)!!)
+            // A sync or filter change can shift the list while a reader is opening.
+            val item = itemByIndex?.articleWithFeed?.takeIf { it.article.id == articleId }
+                ?: (snapshotList.find { it is ArticleFlowItem.Article && it.articleWithFeed.article.id == articleId }
+                    as? ArticleFlowItem.Article)?.articleWithFeed
+                ?: rssService.get().findArticleById(articleId)
+                ?: return@launch
 
             if (diffMapHolder.checkIfUnread(item)) {
                 diffMapHolder.updateDiff(item, isUnread = false)
@@ -404,9 +396,10 @@ constructor(
     }
 
     fun updateStarredStatus(isStarred: Boolean) {
+        val pinned = currentArticle ?: return
+        _readingUiState.update { it.copy(isStarred = isStarred) }
         applicationScope.launch(ioDispatcher) {
-            _readingUiState.update { it.copy(isStarred = isStarred) }
-            currentArticle?.let {
+            pinned.let {
                 rssService.get().markAsStarred(articleId = it.id, isStarred = isStarred)
                 if (isStarred) runCatching { readerCacheHelper.prepareStar(it) }
             }
