@@ -68,6 +68,8 @@ fun TopBar(
     onNavigateToStylePage: () -> Unit,
 ) {
     val context = LocalContext.current
+    val zotero = remember { androidx.compose.runtime.mutableStateOf(false) }
+    if (zotero.value) ZoteroSettings { zotero.value = false }
     val sharedContent = LocalSharedContent.current
     val isOutlined =
         LocalReadingPageTonalElevation.current == ReadingPageTonalElevationPreference.Outlined
@@ -159,6 +161,10 @@ fun TopBar(
                                 expanded = menu.value,
                                 onDismissRequest = { menu.value = false },
                             ) {
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { androidx.compose.material3.Text("Zotero sync settings") },
+                                    onClick = { menu.value = false; zotero.value = true },
+                                )
                                 institutionalLink(link.orEmpty())?.let { destination ->
                                     androidx.compose.material3.DropdownMenuItem(
                                         text = { androidx.compose.material3.Text("Open through JMI") },

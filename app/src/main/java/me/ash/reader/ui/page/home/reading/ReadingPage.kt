@@ -406,7 +406,9 @@ fun ReadingPage(
                         onStarred = { starred ->
                             viewModel.updateStarredStatus(starred)
                             val paper = readerState.link.orEmpty()
-                            if (starred && researchLink(paper) != null) {
+                            if (starred && queuePaper(context,paper,readerState.title.orEmpty(),readerState.feedName.orEmpty())) {
+                                coroutineScope.launch { paperSnackbar.showSnackbar("Zotero sync requested") }
+                            } else if (starred && researchLink(paper) != null) {
                                 coroutineScope.launch {
                                     if (paperSnackbar.showSnackbar("Paper starred", "Save to Zotero",
                                         duration = androidx.compose.material3.SnackbarDuration.Long) ==
