@@ -448,8 +448,9 @@ public final class GeckoBrowserActivity extends ComponentActivity {
                     Intent open = new Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/pdf")
                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                     Intent share = new Intent(Intent.ACTION_SEND).setType("application/pdf")
-                        .putExtra(Intent.EXTRA_STREAM,uri).setClipData(ClipData.newRawUri("Paper", uri))
+                        .putExtra(Intent.EXTRA_STREAM,uri)
                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    share.setClipData(ClipData.newRawUri("Paper", uri));
                     startActivity(Intent.createChooser(open,"Open or save PDF")
                         .putExtra(Intent.EXTRA_INITIAL_INTENTS,new Intent[]{share}));
                 });
