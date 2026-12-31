@@ -32,7 +32,7 @@ internal fun TrackReading(account: Int, id: String, publication: String, title: 
     LaunchedEffect(account,id,html,list,scroll) {
         val length = withContext(Dispatchers.Default) { org.jsoup.Jsoup.parseBodyFragment(html).text().length }
         if (length < 150) return@LaunchedEffect
-        val key = "entry:$id"
+        val key = "entry:$id" // Account-scoped, keeping repeat visits idempotent.
         val entry = JSONObject(prefs.getString(key,"{}") ?: "{}")
         var elapsed = entry.optInt("seconds")
         var coverage = entry.optInt("coverage")
@@ -73,18 +73,28 @@ internal fun TrackReading(account: Int, id: String, publication: String, title: 
                 } else if (scroll.maxValue in 1 until Int.MAX_VALUE) {
                     (scroll.value + view.height.toFloat())/(scroll.maxValue + view.height.toFloat())
                 } else continue
+                // Only credit intervals actually seen on screen. A jump to the footer
+                // leaves holes in the coverage mask, even when the user waits there.
+                val top = if (last != null && info.totalItemsCount > 2) {
+                    val first = info.visibleItemsInfo.first()
+                    val offset = (-first.offset).coerceAtLeast(0).toFloat()/first.size.coerceAtLeast(1)
+                    ((first.index-1+offset)/(info.totalItemsCount-2)).coerceIn(0f,1f)
+                } else scroll.value.toFloat()/(scroll.maxValue + view.height.toFloat())
                 if (progress != previous) idle=0 else idle++
                 val jumped = previous>=0 && kotlin.math.abs(progress-previous)>.35f
                 previous=progress
-                if (idle>=60 || jumped || progress<=0f) continue
+                if (idle>=45 || jumped || progress<=top || list.isScrollInProgress || scroll.isScrollInProgress) continue
                 val today=LocalDate.now().toString()
                 if (today!=day) { flush(); day=today }
                 elapsed++
                 pending++
-                coverage = coverage or (1 shl (progress*9.99f).toInt())
+                for (bin in 0..9) {
+                    val center = (bin+.5f)/10f
+                    if (center in top..progress) coverage = coverage or (1 shl bin)
+                }
                 val enough = elapsed >= (length/42).coerceAtLeast(10)
                 if (!entry.has("day") && progress>=.90f && enough &&
-                    (length<1300 || Integer.bitCount(coverage)>=4 || (last!=null && list.firstVisibleItemIndex==0))) {
+                    Integer.bitCount(coverage)>=7) {
                     entry.put("day",day).put("title",title).put("publisher",publication)
                     flush()
                 } else if (pending>=15) flush()
