@@ -43,7 +43,12 @@ class GroupWithFeedsListUseCase @Inject constructor(
     init {
         applicationScope.launch {
             accountFlow.collectLatest {
-                rssService.get(it.type.id).pullFeeds().collect { feeds -> feedsFlow.value = feeds }
+                rssService.get(it.type.id).pullFeeds().collect { feeds -> feedsFlow.value = feeds.map { folder ->
+                    folder.copy(feeds = folder.feeds.sortedWith(
+                        compareBy<me.ash.reader.domain.model.feed.Feed> { it.name.trim().lowercase() }
+                            .thenBy { it.id }
+                    ).toMutableList())
+                } }
             }
         }
         applicationScope.launch {

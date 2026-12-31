@@ -45,6 +45,9 @@ fun AccountsTab(
     onClickManage: () -> Unit = {},
     onDismissRequest: () -> Unit = {},
 ) {
+    val stats = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    if (stats.value && currentAccountId != null)
+        me.ash.reader.ui.page.home.reading.ActivitySheet(currentAccountId) { stats.value = false }
     RYDialog(
         modifier = modifier,
         visible = visible,
@@ -87,7 +90,10 @@ fun AccountsTab(
                 }
             }
         },
-        confirmButton = {},
+        confirmButton = {
+            androidx.compose.material3.TextButton(enabled = currentAccountId != null,
+                onClick = { onDismissRequest(); stats.value = true }) { Text("Reading activity") }
+        },
     )
 }
 

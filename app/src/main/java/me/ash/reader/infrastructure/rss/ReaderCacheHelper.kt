@@ -1,6 +1,7 @@
 package me.ash.reader.infrastructure.rss
 
 import android.content.Context
+import coil.imageLoader
 import androidx.annotation.CheckResult
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
@@ -52,6 +53,24 @@ constructor(
 
     suspend fun browserCopy(id: String): String? =
         withContext(ioDispatcher) { runCatching { android.util.AtomicFile(savedFile(id)).openRead().bufferedReader().use { it.readText() } }.getOrNull() } ?: readFullContent("browser:$id").getOrNull()?.takeIf { it.isNotBlank() }
+
+    // Keep the existing browser copy authoritative. Warm Coil only on unmetered connections.
+    suspend fun prepareStar(article: Article) = withContext(ioDispatcher) {
+        val network = context.getSystemService(android.net.ConnectivityManager::class.java)
+        if (runCatching { network?.isActiveNetworkMetered != false }.getOrDefault(true)) return@withContext
+        val account = accountService.getCurrentAccountId()
+        if (account != article.accountId) return@withContext
+        val html = browserCopy(article.id) ?: readOrFetchFullContent(article).getOrNull()
+            ?.takeIf { it.isNotBlank() } ?: article.rawDescription.orEmpty()
+        val images = org.jsoup.Jsoup.parseBodyFragment(html, article.link.orEmpty()).select("img[src]")
+            .map { it.absUrl("src") }.filter { it.startsWith("https://") }.distinct().take(12)
+        for (url in images) {
+            if (account != accountService.getCurrentAccountId() || network?.isActiveNetworkMetered != false) break
+            kotlinx.coroutines.withTimeoutOrNull(6000L) {
+                context.imageLoader.execute(coil.request.ImageRequest.Builder(context).data(url).size(960,1200).build())
+            }
+        }
+    }
 
     private suspend fun writeContentToCache(content: String, articleId: String): Boolean {
         return withContext(ioDispatcher) {

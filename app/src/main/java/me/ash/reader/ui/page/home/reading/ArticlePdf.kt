@@ -71,43 +71,43 @@ internal suspend fun shareArticlePdf(
 private class ArticlePages(private val pdf: PdfDocument) {
     private var number = 0
     private var page = start()
-    private var y = 52
+    private var y = 34
     private fun start(): PdfDocument.Page {
-        val p = pdf.startPage(PdfDocument.PageInfo.Builder(595, 842, ++number).create())
+        val p = pdf.startPage(PdfDocument.PageInfo.Builder(360, 624, ++number).create())
         val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xff657278.toInt(); textSize = 9f }
         p.canvas.drawColor(Color.WHITE)
-        p.canvas.drawLine(50f, 794f, 545f, 794f, ink)
-        p.canvas.drawText("Read You", 50f, 811f, ink)
-        p.canvas.drawText(number.toString(), 524f, 811f, ink)
+        p.canvas.drawLine(34f, 584f, 326f, 584f, ink)
+        p.canvas.drawText("Read You", 34f, 602f, ink)
+        p.canvas.drawText(number.toString(), 306f, 602f, ink)
         return p
     }
     fun finish() = pdf.finishPage(page)
-    private fun next() { finish(); page = start(); y = 52 }
+    private fun next() { finish(); page = start(); y = 34 }
 
     fun text(value: String, tag: String) {
         if (value.isBlank()) return
         val heading = tag == "title" || tag in listOf("h1","h2","h3","h4","h5","h6")
         val small = tag in listOf("meta","source","figcaption","caption","tr")
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = when { tag == "title" -> 24f; heading -> 16f; small -> 10f; else -> 12.5f }
+            textSize = when { tag == "title" -> 21f; heading -> 15f; small -> 10.5f; else -> 14f }
             typeface = Typeface.create(if (small) "sans-serif" else "serif",
                 when { heading -> Typeface.BOLD; tag == "blockquote" -> Typeface.ITALIC; else -> Typeface.NORMAL })
             color = if (small) 0xff425f67.toInt() else 0xff20272b.toInt()
         }
-        val layout = StaticLayout.Builder.obtain(value, 0, value.length, paint, 495)
+        val layout = StaticLayout.Builder.obtain(value, 0, value.length, paint, 292)
             .setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(1f, 1.22f).build()
-        if (heading && y > 52 && y + layout.height + 38 > 780) next()
+        if (heading && y > 34 && y + layout.height + 38 > 570) next()
         var first = 0
         while (first < layout.lineCount) {
             val top = layout.getLineTop(first)
             var end = first
-            while (end < layout.lineCount && y + layout.getLineBottom(end) - top <= 780) end++
+            while (end < layout.lineCount && y + layout.getLineBottom(end) - top <= 570) end++
             if (end == first) { next(); continue }
             val height = layout.getLineBottom(end - 1) - top
             val canvas = page.canvas
             canvas.save()
-            canvas.clipRect(50, y, 545, y + height)
-            canvas.translate(50f, (y - top).toFloat())
+            canvas.clipRect(34, y, 326, y + height)
+            canvas.translate(34f, (y - top).toFloat())
             layout.draw(canvas)
             canvas.restore()
             y += height
@@ -118,18 +118,22 @@ private class ArticlePages(private val pdf: PdfDocument) {
     }
 
     private suspend fun image(context: Context, el: Element) {
-        val url = el.absUrl("src")
+        val url = listOf("data-original", "data-src", "data-lazy-src", "src")
+            .map { el.absUrl(it) }.firstOrNull { it.startsWith("https://") } ?: return
         if (!url.startsWith("https://")) return
-        val bitmap = runCatching {
+        val bitmap = withTimeoutOrNull(6000L) { runCatching {
             val request = ImageRequest.Builder(context).data(url).allowHardware(false)
-                .size(1000, 1100).networkCachePolicy(CachePolicy.DISABLED).build()
+                .size(1000, 1100).networkCachePolicy(CachePolicy.ENABLED).build()
             context.imageLoader.execute(request).drawable?.toBitmap()
-        }.getOrNull() ?: return
-        val scale = minOf(495f / bitmap.width, 510f / bitmap.height, 1f)
+        }.getOrNull() } ?: run {
+            text(el.attr("alt"), "caption")
+            return
+        }
+        val scale = minOf(292f / bitmap.width, 395f / bitmap.height, 1f)
         val w = bitmap.width * scale
         val h = bitmap.height * scale
-        if (y + h + 30 > 780) next()
-        val x = (595f - w) / 2
+        if (y + h + 65 > 570) next()
+        val x = (360f - w) / 2
         page.canvas.drawBitmap(bitmap, null, RectF(x, y.toFloat(), x + w, y + h), Paint(Paint.FILTER_BITMAP_FLAG))
         y += h.toInt() + 9
     }

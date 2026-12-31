@@ -166,6 +166,7 @@ constructor(
         applicationScope.launch(ioDispatcher) {
             if (articleId != null) {
                 rssService.get().markAsStarred(articleId = articleId, isStarred = isStarred)
+                if (isStarred) runCatching { rssService.get().findArticleById(articleId)?.article?.let { readerCacheHelper.prepareStar(it) } }
             }
         }
     }
@@ -337,6 +338,8 @@ constructor(
 
     suspend fun ReaderState.renderContent(articleWithFeed: ArticleWithFeed): ReaderState {
         readerCacheHelper.browserCopy(articleWithFeed.article.id)?.let { return copy(content = ReaderState.FullContent(it)) }
+        if (articleWithFeed.article.isStarred) readerCacheHelper.readFullContent(articleWithFeed.article.id)
+            .getOrNull()?.takeIf { it.isNotBlank() }?.let { return copy(content = ReaderState.FullContent(it)) }
         val contentState =
             if (articleWithFeed.feed.isFullContent) {
                 val fullContent =
@@ -405,6 +408,7 @@ constructor(
             _readingUiState.update { it.copy(isStarred = isStarred) }
             currentArticle?.let {
                 rssService.get().markAsStarred(articleId = it.id, isStarred = isStarred)
+                if (isStarred) runCatching { readerCacheHelper.prepareStar(it) }
             }
         }
     }

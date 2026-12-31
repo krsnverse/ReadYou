@@ -1,5 +1,14 @@
 package me.ash.reader.infrastructure.android
 
+import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
 import android.content.Context
 import android.os.Build
 import android.speech.tts.TextToSpeech
@@ -66,35 +75,69 @@ class TextToSpeechManager @Inject constructor(
 
     private val preferences = context.getSharedPreferences("narration", Context.MODE_PRIVATE)
 
-    fun chooseVoice(activity: Context) {
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable
+    fun NarratorSheet(dismiss: () -> Unit) {
+        val activity = LocalContext.current
+        val voices = remember { availableVoices() }
+        val choices = listOf<android.speech.tts.Voice?>(null) + voices
+        var index by remember { mutableIntStateOf(voices.indexOfFirst { it.name == preferences.getString("voice",null) } + 1) }
+        val labels = remember {
+            val counts = mutableMapOf<String,Int>()
+            choices.map { voice ->
+                if (voice == null) "Automatic" else {
+                    val language = voice.locale.getDisplayName(Locale.ENGLISH)
+                    val kind = if (voice.isNetworkConnectionRequired) "Online" else "Offline"
+                    val key = "$language · $kind"
+                    val number = (counts[key] ?: 0)+1
+                    counts[key] = number
+                    "$key · $number"
+                }
+            }
+        }
+        DisposableEffect(Unit) {
+            stop()
+            onDispose { stop() }
+        }
+        ModalBottomSheet(onDismissRequest=dismiss,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)) {
+            Column(Modifier.fillMaxWidth().padding(horizontal=20.dp)) {
+                Text("Narrator",style=MaterialTheme.typography.headlineSmall)
+                Text("Online voices send text to your speech provider.",style=MaterialTheme.typography.bodySmall,
+                    color=MaterialTheme.colorScheme.onSurfaceVariant)
+                LazyColumn(Modifier.heightIn(max=360.dp).weight(1f,fill=false)) {
+                    itemsIndexed(labels) { i,label ->
+                        Row(Modifier.fillMaxWidth().selectable(selected=index==i,onClick={index=i;stop()})
+                            .heightIn(min=52.dp),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+                            RadioButton(selected=index==i,onClick=null)
+                            Text(label,modifier=Modifier.padding(start=14.dp),style=MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+                    TextButton(onClick={installVoices(activity)}) { Text("Add voices") }
+                    TextButton(onClick={
+                        tts.setOnUtteranceProgressListener(null)
+                        val voice=choices[index] ?: tts.defaultVoice
+                        if(voice!=null && tts.setVoice(voice)==TextToSpeech.SUCCESS)
+                            tts.speak("Good morning. Today we explore India's economy, from Delhi to the coast.",TextToSpeech.QUEUE_FLUSH,null,"preview")
+                        else android.widget.Toast.makeText(activity,"Voice unavailable",android.widget.Toast.LENGTH_SHORT).show()
+                    }) { Text("Preview") }
+                    Button(onClick={preferences.edit().putString("voice",choices[index]?.name).apply();dismiss()}) { Text("Save") }
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+        }
+    }
+
+    private fun availableVoices(): List<android.speech.tts.Voice> {
         val voices = tts.voices.orEmpty().filter {
             it.locale.language == "en" && "notInstalled" !in it.features.orEmpty()
         }.sortedWith(compareByDescending<android.speech.tts.Voice> { it.locale.country == "IN" }
             .thenByDescending { it.quality }.thenBy { it.name })
-        val labels = listOf("Automatic") + voices.map {
-            val kind = if (it.isNetworkConnectionRequired) "Online" else "Offline"
-            it.locale.getDisplayName(Locale.ENGLISH) + " · " + kind + "\n" + it.name
-        }
-        var index = voices.indexOfFirst { it.name == preferences.getString("voice", null) } + 1
-        val dialog = android.app.AlertDialog.Builder(activity)
-            .setTitle("Narrator · online voices send text to the engine")
-            .setSingleChoiceItems(labels.toTypedArray(), index) { _, selected ->
-                tts.stop()
-                index = selected
-                val voice = voices.getOrNull(index - 1)
-                if (voice != null) {
-                    tts.setOnUtteranceProgressListener(null)
-                    if (tts.setVoice(voice) == TextToSpeech.SUCCESS) {
-                        tts.speak("Good morning. Today we explore India's economy, from Delhi to the coast.",
-                            TextToSpeech.QUEUE_FLUSH, null, "sample")
-                    } else android.widget.Toast.makeText(activity, "Voice unavailable", android.widget.Toast.LENGTH_SHORT).show()
-                }
-            }
-            .setPositiveButton("Save") { _, _ ->
-                preferences.edit().putString("voice", voices.getOrNull(index - 1)?.name).apply()
-            }
-            .setNegativeButton("Cancel", null)
-            .setNeutralButton("Add voices") { _, _ ->
+        return voices
+    }
+
+    private fun installVoices(activity: Context) {
                 runCatching {
                     activity.startActivity(android.content.Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)
                         .setPackage(tts.defaultEngine))
@@ -102,9 +145,7 @@ class TextToSpeechManager @Inject constructor(
                     runCatching { activity.startActivity(android.content.Intent("com.android.settings.TTS_SETTINGS")) }
                         .onFailure { android.widget.Toast.makeText(activity, "Open Android text-to-speech settings", android.widget.Toast.LENGTH_LONG).show() }
                 }
-            }.create()
-        dialog.setOnDismissListener { tts.stop() }
-        dialog.show()
+
     }
 
     fun readRendered(text: String) {

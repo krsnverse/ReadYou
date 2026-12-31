@@ -77,9 +77,12 @@
     const blocked=/to continue reading, become a subscriber|subscribe to (unlock|continue reading|read (the full|this))|sign in to (continue|read the full)|subscription required|this article is behind a paywall/i;
     if([...document.querySelectorAll('dialog[open],[aria-modal=true],form,[class*="paywall"]')].some(el=>visible(el)&&blocked.test(el.innerText)))
       return {error:"Access prompt on page · open the globe to sign in."};
+    if (/are you a robot|just a moment|verify you are human/i.test(document.title+' '+document.querySelector('h1')?.innerText) &&
+        /captcha|verifying|security verification|challenge/i.test(document.body.innerText.slice(0,1500)))
+      return {error:'Verification required · open the publisher in your browser.'};
     const candidates = Array.from(document.querySelectorAll("article, [itemprop=articleBody], main, [role=main], .article-body, .field-name-body, .field--name-body, .story-content, .post-content, .article-content, .node-content, body"));
     const noise = /^(?:a\s*\+\s*\|?\s*a\s*\|?\s*a\s*[-−]|listen to (?:this|the) article(?:\s*[\d: ]+)?|reader mode|download pdf version|share this article|advertisement|show all \d+ sections|download article|skip to content|download app|trending|gift a subscription|this article is for subscribers only[.]?)$/i;
-    const ignored = 'nav,footer,aside,form,dialog,button,script,style,noscript,select,input,textarea,svg,[role=button],[role=navigation],[role=dialog],.ads,.advertisement,.comments,#comments,.social-share,.share-buttons,.font-size,.related-posts,body>header,[role=menu],[role=banner],.breadcrumb,.breadcrumbs,.trending,.related-stories,.recommended,.donate,.support-us,.navigation,.nav-menu';
+    const ignored = 'nav,footer,aside,form,dialog,button,script,style,noscript,select,input,textarea,svg,[role=button],[role=navigation],[role=dialog],.ads,.advertisement,.comments,#comments,.social-share,.share-buttons,.font-size,.related-posts,.read-next,.related-articles,.recommendations,[role=complementary]:not(:has(figure,table,math)),body>header,[role=menu],[role=banner],.breadcrumb,.breadcrumbs,.trending,.related-stories,.recommended,.donate,.support-us,.navigation,.nav-menu';
     function build(node, parent) {
       if(node.nodeType===3) {parent.append(node.data);return;}
       if(node.nodeType!==1 || node.matches(ignored) || !(node.localName==='img' && !node.hidden && getComputedStyle(node).display!=='none' && node.getAttribute('aria-hidden')!=='true') && !visible(node)) return;
@@ -100,7 +103,6 @@
         span.textContent=node.getAttribute('alttext')||node.querySelector('annotation')?.textContent||node.innerText||node.textContent;
         parent.append(span);return;
       }
-      if(tag==='a' && /download pdf|pdf version/i.test(node.textContent))return;
       if(node.textContent.length<140 && noise.test(node.textContent.trim())) return;
       if(tag==='img'){
         if(node.closest('a') && !node.closest('figure, picture') && node.closest('a').querySelector('h2,h3,h4'))return;
@@ -133,7 +135,16 @@
       if(tag==='span')parent.append(...Array.from(out.childNodes));else parent.append(out);
     }
     const ranked=candidates.filter(r=>r!==document.body && visible(r)).map(r=>{
-      const score=Array.from(r.querySelectorAll('p')).reduce((sum,p)=>sum+(p.closest(ignored)?0:p.innerText.trim().length),0);
+      // Discount linked cards and prefer connected runs of editorial paragraphs.
+      let score=0, run=0;
+      for(const p of r.querySelectorAll('p')){
+        if(p.closest(ignored)||!visible(p))continue;
+        const length=words(p).length;
+        const linked=[...p.querySelectorAll('a')].reduce((s,a)=>s+words(a).length,0);
+        if(length<35 || linked>length*.7){run=0;continue;}
+        score+=Math.min(700,length)+Math.min(4,run++)*35;
+      }
+      if(r.matches('main,[role=main]')&&r.querySelectorAll('article').length>1)score*=.25;
       return {r,score:score*(r.matches('[itemprop=articleBody],.article-body,.field-name-body,.field--name-body,.story-content,.post-content,.article-content')?1.4:r.matches('article')?1.2:1)};
     }).sort((a,b)=>b.score-a.score);
     for(const root of [...ranked.map(x=>x.r),document.body]){
@@ -145,16 +156,25 @@
       for(const n of box.querySelectorAll("p,h2,h3,h4,strong"))if(donation.test(n.textContent.trim()))n.remove();
       if(donation.test(box.textContent)||blocked.test(box.textContent))continue;
       const paras=[...box.querySelectorAll("p")].filter(p=>p.textContent.trim().length>55 && !/^\d+:\d+$/.test(p.textContent.trim()));
-      if(paras.length<2 && !paras.some(p=>p.textContent.trim().length>=300))continue;
-      if(paras.reduce((a,p)=>a+p.textContent.length,0)<240)continue;
+      const editorial=root.matches('article,[itemprop=articleBody],.article-body,.article-content,.story-content');
+      const size=paras.reduce((a,p)=>a+p.textContent.length,0);
+      if(size<(editorial?150:240) || (!editorial && paras.length<2 && size<300))continue;
       const seen=new Set();
       for(const img of box.querySelectorAll("img")){if(seen.has(img.src))img.remove();else seen.add(img.src);}
       const hero=document.querySelector('meta[property="og:image"]')?.content;
       if(!seen.size && hero && /^https:\/\//.test(hero)&&!/logo|placeholder|default[-_]image/i.test(hero)){
         const img=document.createElement('img');img.src=hero;box.prepend(img);
       }
-      const pdf=Array.from(document.links).find(a=>visible(a)&&/^https:/.test(a.href)&&(/download pdf|pdf version/i.test(a.innerText)||/\.pdf($|\?)/i.test(a.href)));
-      if(pdf){const link=document.createElement("a");link.href=pdf.href;link.textContent="Open original PDF";const p=document.createElement("p");p.append(link);box.append(p);}
+      const canonical=document.querySelector('meta[name="citation_pdf_url" i]')?.content;
+      const pdf=Array.from(document.links).find(a=>visible(a)&&/^https:/.test(a.href)&&
+        (a.href===canonical || (/(^|\.)epw\.in$/i.test(location.hostname) && a.hostname.endsWith('epw.in') &&
+        /^(download (article )?pdf|pdf version|view pdf)$/i.test(words(a)) && !a.closest('aside,footer,nav,.references'))));
+      if(pdf){
+        let link=[...box.querySelectorAll('a')].find(a=>a.href===pdf.href);
+        if(!link){link=document.createElement('a');link.href=pdf.href;const p=document.createElement('p');p.append(link);box.append(p);}
+        link.textContent="Open original PDF";
+        link.title="Publisher article PDF";
+      }
       if(box.innerHTML.length>180000)return {error:'Article too large for reader transfer.'};
       return {html:box.innerHTML};
     }
@@ -171,7 +191,6 @@
     if (message.action !== "capture" || typeof message.token !== "string") return;
     try {
       for(const img of [...document.images].slice(0,50))if(!img.closest('nav,footer,aside') && img.loading==='lazy')img.loading='eager';
-      await new Promise(resolve=>setTimeout(resolve,650));
       const toi=/(^|\.)timesofindia\.indiatimes\.com$/i.test(location.hostname);
       if(toi && message.background){
         const y=window.scrollY;
@@ -185,8 +204,8 @@
       let previous = "";
       for (let pass = 0; pass < 6; pass++) {
         const result = capture();
-        const fingerprint = result.html;
-        if (toi && result.error?.startsWith('No readable') && pass<5) {
+        const fingerprint = result.html?.replace(/<img[^>]*>/gi,'');
+        if (result.error?.startsWith('No readable') && pass<(toi?5:3)) {
           await new Promise(resolve=>setTimeout(resolve,650));
           continue;
         }
@@ -195,7 +214,7 @@
           return;
         }
         previous = fingerprint;
-        await new Promise(resolve => setTimeout(resolve, 550));
+        await new Promise(resolve => setTimeout(resolve, document.readyState==='complete' && fingerprint.length>1600 ? 100 : 350));
       }
       port.postMessage({token:message.token,error:"Article still changing. Try again once loaded."});
     }

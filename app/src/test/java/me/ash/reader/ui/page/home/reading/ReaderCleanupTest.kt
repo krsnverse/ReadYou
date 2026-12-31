@@ -10,8 +10,10 @@ fun main() {
         conversation()
         oldVideos()
         proseAndPromos()
+        boundaries()
+        documents()
     }
-    println("Eight reader fixture checks passed")
+    println("Ten reader fixture checks passed")
 }
 
 private fun assertFalse(value: Boolean) = check(!value)
@@ -19,6 +21,16 @@ private fun assertTrue(value: Boolean) = check(value)
 private fun assertEquals(expected: String, actual: String?) = check(expected == actual) { "Expected $expected, received $actual" }
 
 class ReaderCleanupTest {
+    fun boundaries() {
+        val html = "<p>Start</p><h2>Read Next</h2><ul><li>5 mins agoWorld<p>Promo</p></li><li>1 hour agoMarkets</li></ul><p>More prose</p><ol><li>Evidence</li></ol><p>Read also: <a href='/ads'>Promo</a></p><p>End</p>"
+        val result = cleanReadingHtml(html,null,null)
+        assertEquals("<p>Start</p><p>More prose</p><ol><li>Evidence</li></ol><p>End</p>", result)
+    }
+    fun documents() {
+        val html = "<a href='/report.pdf'>Open original PDF</a><table><tr><td>Read Next</td></tr></table><math>x</math><figure><img src='chart'><figcaption>Evidence</figcaption></figure>"
+        val result = cleanReadingHtml(html,null,null)
+        assertTrue(result.contains("Open PDF") && result.contains("chart") && result.contains("Read Next") && result.contains("<math>"))
+    }
     fun hinduNavigationAndStandfirst() {
         val result = cleanReadingHtml("<img src='lead'><ul><li>Live Now</li><li>News</li><li>Business</li><li>Sport</li></ul><h2><strong>Deduction of SDRF from central drought assistance angers state government</strong></h2><p>Body</p>",null,"https://www.thehindu.com/opinion/editorial/")
         assertFalse(result.contains("Live Now"))

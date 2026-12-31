@@ -15,7 +15,12 @@ import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,7 +83,21 @@ fun Content(
         }
 
     if (isLoading) {
-        Column { LoadingIndicator(modifier = Modifier.size(56.dp)) }
+        val delayed = remember(title) { mutableStateOf(false) }
+        LaunchedEffect(title) { kotlinx.coroutines.delay(140); delayed.value = true }
+        Column(modifier.fillMaxSize().padding(top = contentPadding.calculateTopPadding() + 64.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            if (title.isNotBlank()) headline()
+            if (delayed.value) {
+                Column(maxWidthModifier.fillMaxWidth().padding(horizontal=24.dp,vertical=16.dp)) {
+                    repeat(12) { line ->
+                        Spacer(Modifier.fillMaxWidth(when(line%4){3->.58f; 2->.88f; else->1f})
+                            .height(13.dp).background(MaterialTheme.colorScheme.surfaceContainerHighest,MaterialTheme.shapes.small))
+                        Spacer(Modifier.height(if(line%4==3) 26.dp else 12.dp))
+                    }
+                }
+            }
+        }
     } else {
 
         when (renderer) {

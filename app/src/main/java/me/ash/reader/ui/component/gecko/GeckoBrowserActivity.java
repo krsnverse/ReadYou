@@ -245,6 +245,7 @@ public final class GeckoBrowserActivity extends ComponentActivity {
                                     if(!token.equals(result.optString("token"))) return;
                                     token=null;
                                     if(result.has("error")){
+                                        if(result.optString("error").startsWith("Access") || result.optString("error").startsWith("Verification")) {done(null,result.optString("error"));return;}
                                         if(++tries<3) timer.postDelayed(()->read(port),1400);
                                         else done(null,result.optString("error"));
                                         return;
@@ -253,13 +254,13 @@ public final class GeckoBrowserActivity extends ComponentActivity {
                                     if(source.length()>220000){done(null,"Article too large");return;}
                                     org.jsoup.safety.Safelist safe = new org.jsoup.safety.Safelist()
                             .addTags("p","br","hr","h2","h3","h4","blockquote","pre","code","em","strong","sub","sup","ul","ol","li","a","img","figure","figcaption","table","caption","thead","tbody","tfoot","tr","th","td")
-                            .addAttributes("a","href").addProtocols("a","href","https","http")
+                            .addAttributes("a","href","title").addProtocols("a","href","https","http")
                             .addAttributes("img","src","alt").addProtocols("img","src","https")
                             .addAttributes("td","colspan","rowspan").addAttributes("th","colspan","rowspan");
                         String html = org.jsoup.Jsoup.clean(source, safe);
                         int length = org.jsoup.Jsoup.parseBodyFragment(html).text().length();
 
-                                    if((length<240) || html.length()>180000) done(null,"Incomplete article");
+                                    if((length < 150) || html.length()>180000) done(null,"Incomplete article");
                                     else done(html,"Gecko · "+Uri.parse(page).getHost()+" · "+length+" characters");
                                 }
                             });
@@ -267,7 +268,7 @@ public final class GeckoBrowserActivity extends ComponentActivity {
                                 if(closed || active!=p || !samePage(page,p.sender.url))return;
                                 if(!trusted(context,url,page)) done(null,"Approve this redirect via globe → Read in Read You");
                                 else read(p);
-                            },2400);
+                            },180);
                         }
                     },"readyou_article");
                     tab.loadUri(url);
@@ -340,7 +341,7 @@ public final class GeckoBrowserActivity extends ComponentActivity {
                 articlePort = port;
                 if (automatic) {
                     handler.removeCallbacks(retry);
-                    handler.postDelayed(retry, 2600);
+                    handler.postDelayed(retry, 280);
                 }
                 port.setDelegate(new WebExtension.PortDelegate() {
                     @Override public void onDisconnect(WebExtension.Port disconnected) {
@@ -365,12 +366,12 @@ public final class GeckoBrowserActivity extends ComponentActivity {
                         }
                         org.jsoup.safety.Safelist safe = new org.jsoup.safety.Safelist()
                             .addTags("p","br","hr","h2","h3","h4","blockquote","pre","code","em","strong","sub","sup","ul","ol","li","a","img","figure","figcaption","table","caption","thead","tbody","tfoot","tr","th","td")
-                            .addAttributes("a","href").addProtocols("a","href","https","http")
+                            .addAttributes("a","href","title").addProtocols("a","href","https","http")
                             .addAttributes("img","src","alt").addProtocols("img","src","https")
                             .addAttributes("td","colspan","rowspan").addAttributes("th","colspan","rowspan");
                         String html = org.jsoup.Jsoup.clean(source, safe);
                         int length = org.jsoup.Jsoup.parseBodyFragment(html).text().length();
-                        if ((length < 240) || html.length() == 0 || html.length() > 180000) {
+                        if ((length < 150) || html.length() == 0 || html.length() > 180000) {
                             Toast.makeText(GeckoBrowserActivity.this, "No readable article, or the article is too large.", Toast.LENGTH_LONG).show();
                             return;
                         }

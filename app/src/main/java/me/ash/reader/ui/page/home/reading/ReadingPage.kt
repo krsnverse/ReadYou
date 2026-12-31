@@ -80,6 +80,8 @@ fun ReadingPage(
     val isPullToSwitchArticleEnabled = LocalPullToSwitchArticle.current.value
     val readingUiState = viewModel.readingUiState.collectAsStateValue()
     val readerState = viewModel.readerStateStateFlow.collectAsStateValue()
+    var voices by remember { mutableStateOf(false) }
+    if (voices) viewModel.textToSpeechManager.NarratorSheet { voices = false }
     val activeList = remember(readerState.articleId, readerState.content) { arrayOfNulls<LazyListState>(1) }
     fun speakVisible() {
         val visible = activeList[0]?.layoutInfo?.visibleItemsInfo.orEmpty()
@@ -118,7 +120,7 @@ fun ReadingPage(
     LaunchedEffect(readerState.articleId, readerState.link) {
         kotlinx.coroutines.delay(750)
         val host = readerState.link?.toUri()?.host.orEmpty()
-        if (readerState.content is ReaderState.Description &&
+        if (background == null && readerState.content is ReaderState.Description &&
             (host == "www.epw.in" || host == "epw.in" || host == "medium.com" || host.endsWith(".medium.com") ||
             context.getSharedPreferences("readerRoutes",0).all.keys.any { it.startsWith("$host -> ") })) fetchReader()
     }
@@ -158,7 +160,7 @@ fun ReadingPage(
         content = { paddings ->
             Box(modifier = Modifier.fillMaxSize()) {
                 if (readerState.articleId != null) {
-                    if (background != null) androidx.compose.material3.LinearProgressIndicator()
+                    if (background != null && readerState.content !is ReaderState.Description) androidx.compose.material3.LinearProgressIndicator()
                     TopBar(
                         isShow = isShowToolBar,
                         onSharePdf = if (readerState.content.text.isNullOrBlank()) null else ({
@@ -276,6 +278,13 @@ fun ReadingPage(
                                     if (articleId == readerState.articleId && content == readerState.content) activeList[0] = listState
                                 }
                                 val scrollState = rememberScrollState()
+                                val current = readingUiState.articleWithFeed
+                                if (current != null && articleId != null && current.article.id == articleId &&
+                                    articleId == readerState.articleId && content == readerState.content &&
+                                    background == null && (content is ReaderState.FullContent || (content is ReaderState.Description && content.text.orEmpty().length > 1100))) {
+                                    TrackReading(current.feed.accountId,articleId,current.feed.name,title.orEmpty(),
+                                        content.text.orEmpty(),listState,scrollState,readingUiState.isStarred)
+                                }
                                 val isAtTop = scrollState.value == 0 && listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
                                 LaunchedEffect(articleId, isAtTop) {
                                     if (articleId == readerState.articleId && isAtTop) isReaderScrollingDown = false
@@ -340,7 +349,7 @@ fun ReadingPage(
                                             author = author,
                                             link = link,
                                             publishedDate = publishedDate,
-                                            isLoading = content is ReaderState.Loading,
+                                            isLoading = content is ReaderState.Loading || (background != null && content is ReaderState.Description && articleId == readerState.articleId),
                                             scrollState = scrollState,
                                             listState = listState,
                                             onOpenLink = { url ->
@@ -403,7 +412,7 @@ fun ReadingPage(
                         },
                         ttsButton = {
                             TtsButton(
-                                voicePicker = { viewModel.textToSpeechManager.chooseVoice(context) },
+                                voicePicker = { voices = true },
                                 onClick = {
                                     when (it) {
                                         TextToSpeechManager.State.Error -> {

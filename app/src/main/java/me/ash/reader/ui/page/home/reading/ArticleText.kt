@@ -53,7 +53,7 @@ internal fun cleanReadingHtml(html: String, author: String?, url: String?, sourc
         if (prompts.matches(node.text().trim()) || headline.length >= 8 && key(node.text()) == headline) node.remove()
     }
     val promo = Regex("""^(?:for the latest news.{0,300}download (?:the )?hindustan times app|take (?:the )?aiq test\b|you can use ai every day\b|you use ai every day\b)""", RegexOption.IGNORE_CASE)
-    val heading = Regex("""^(recommended stories|also read|you may also like|explore more|related stories|recommended for you)\s*[:|–—-]?$""", RegexOption.IGNORE_CASE)
+    val heading = Regex("""^(read next|read also|read more|recommended stories|also read|you may also like|explore more|related stories|recommended for you)\s*[:|–—.…-]*$""", RegexOption.IGNORE_CASE)
     fun names(s: String) = s.lowercase().replace(Regex("""^by\s+|\band\b|[^\p{L}\p{N}]"""), "")
     val by = names(author.orEmpty())
     fun protected(e: org.jsoup.nodes.Element) =
@@ -69,6 +69,38 @@ internal fun cleanReadingHtml(html: String, author: String?, url: String?, sourc
     val menu = "live now|news|business|entertainment|life & style|society|technology|videos|sport|cities|states|science|chennai|delhi|bengaluru|hyderabad|movies|food|children|data|kochi|books|education|podcast|brandhub".split('|').toSet()
     fun label(e: org.jsoup.nodes.Element) = e.text().replace(Regex("""[\u200B-\u200D\uFEFF\u00A0]"""), " ").trim().lowercase()
     body.select("nav,[role=navigation],[role=menu],.social-share,.share-buttons,.advertisement,.ad-slot,.related-stories,.recommended-stories").remove()
+    // Identify modules before links are unwrapped, including cached fragments with lost classes.
+    val age = Regex("""(?i)\b\d+\s*(?:min(?:ute)?s?|hours?|days?)\s*ago""")
+    val module = Regex("""(?i)(?:^|[-_\s])(?:read[-_]?next|also[-_]?read|related[-_]?(?:articles|stories|posts)|comments?[-_]?(?:widget|section)|recirculation|recommendations|more[-_]stories)(?:$|[-_\s])""")
+    fun card(e: org.jsoup.nodes.Element): Boolean {
+        if (protected(e) || e.closest(".footnotes,.references,[role=doc-endnotes]") != null) return false
+        if (e.tagName() in listOf("ul","ol","section","div")) {
+            val rows = e.children()
+            if (rows.isNotEmpty() && rows.all { linked(it) || age.containsMatchIn(it.text()) }) return true
+        }
+        return linked(e) || (e.text().length < 280 && age.containsMatchIn(e.text()) && e.selectFirst("a,time") != null)
+    }
+    for (e in body.select("div,section,aside,ul,ol,h2,h3,h4,h5,p")) {
+        if (e.ownerDocument() !== doc || protected(e) || e.closest(".footnotes,.references,figure") != null) continue
+        val t = label(e)
+        if (module.containsMatchIn(e.className()+" "+e.id()) && e.select("p").none { it.text().length>180 && !linked(it) }) {
+            e.remove()
+            continue
+        }
+        if (heading.matches(t) || t == "comments" || t == "end of article") {
+            var sibling = e.nextElementSibling()
+            while (sibling != null && card(sibling)) {
+                val old = sibling
+                sibling = old.nextElementSibling()
+                old.remove()
+            }
+            e.remove()
+        } else if ((t.startsWith("you can also check") && t.count { it=='|' }>=3 && e.selectFirst("p p,ul,ol")==null && t.length<600) ||
+            (t.startsWith("stay updated with") && t.contains("download") && t.endsWith("app.") && t.length<180) ||
+            (t.startsWith("about the author") && t.length in 18..95 && !t.startsWith("about the author ") && e.tagName()!="div") ||
+            (t in setOf("follow us on social media","photostories","hot picks","explore every corner","across the globe")) ||
+            (t.startsWith("read also:") && e.selectFirst("a")!=null && t.length<260)) e.remove()
+    }
     for (list in body.select("ul,ol")) {
         if (list.closest("table,blockquote,.references,.footnotes") != null) continue
         val items = list.children().filter { it.tagName() == "li" }
@@ -158,8 +190,11 @@ internal fun cleanReadingHtml(html: String, author: String?, url: String?, sourc
     }
     for (a in body.select("a").toList()) {
         val href = a.attr("href").substringBefore('?').lowercase()
-        if (a.text().equals("Open original PDF", true) ||
-            href.endsWith(".pdf")) continue
+        if (a.text().equals("Open original PDF", true)) {
+            if (a.attr("title") != "Publisher article PDF") a.text("Open PDF")
+            continue
+        }
+        if (href.endsWith(".pdf") || a.text().matches(Regex("(?i)(download|view|open) (article )?pdf|pdf version"))) continue
         a.select("b,strong").toList().forEach { it.unwrap() }
         val parent = a.parent()
         if (parent != null && parent.tagName() in listOf("b","strong") && parent.text() == a.text()) parent.unwrap()
