@@ -23,6 +23,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.ModalBottomSheetValue
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.DateRange
+import androidx.compose.material3.TextButton
+import me.ash.reader.ui.page.home.reading.ActivitySheet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.UnfoldLess
 import androidx.compose.material.icons.rounded.UnfoldMore
@@ -102,6 +105,7 @@ fun FeedsPage(
     navigateToAccountDetail: (Int) -> Unit,
 ) {
     var accountTabVisible by remember { mutableStateOf(false) }
+    var activityVisible by remember { mutableStateOf(false) }
 
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -176,6 +180,12 @@ fun FeedsPage(
         rememberModalBottomSheetState(initialValue = ModalBottomSheetValue.Hidden, skipHalfExpanded = true)
     val feedDrawerState = rememberModalBottomSheetState(initialValue = ModalBottomSheetValue.Hidden, skipHalfExpanded = true)
 
+    if (activityVisible) {
+        feedsUiState.account?.id?.let { accountId ->
+            ActivitySheet(accountId) { activityVisible = false }
+        }
+    }
+
     BackHandler(true) { context.findActivity()?.moveTaskToBack(false) }
 
     RYScaffold(
@@ -208,6 +218,14 @@ fun FeedsPage(
                     }
                 },
                 actions = {
+                    TextButton(
+                        enabled = feedsUiState.account != null,
+                        onClick = { activityVisible = true },
+                    ) {
+                        Icon(Icons.Outlined.DateRange, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.size(6.dp))
+                        Text("Activity")
+                    }
                     if (subscribeViewModel.rssService.get().addSubscription) {
                         FeedbackIconButton(
                             imageVector = Icons.Rounded.Add,

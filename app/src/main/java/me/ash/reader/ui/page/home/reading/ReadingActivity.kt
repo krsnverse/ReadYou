@@ -139,6 +139,7 @@ internal fun ActivitySheet(account:Int, dismiss:()->Unit) {
     var cursor=if(today in dates) today else today.minusDays(1)
     var streak=0
     while(cursor in dates){streak++; cursor=cursor.minusDays(1)}
+    val weekCompleted = entries.count { it.date in today.minusDays(today.dayOfWeek.value-1L)..today }
     val colors=MaterialTheme.colorScheme
     val fmt=DateTimeFormatter.ofPattern("d MMM")
     fun shift(amount:Int){back=(back+amount).coerceAtLeast(0);selected=null}
@@ -151,6 +152,21 @@ internal fun ActivitySheet(account:Int, dismiss:()->Unit) {
                 }) { _,dx -> distance+=dx }
             },verticalArrangement=Arrangement.spacedBy(10.dp)) {
             Text("Reading activity",style=MaterialTheme.typography.headlineSmall)
+            Surface(shape=MaterialTheme.shapes.large,color=colors.surfaceContainerHigh) {
+                Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Weekly goal",style=MaterialTheme.typography.titleMedium)
+                            Text(if(goal==0) "$weekCompleted articles this week" else "$weekCompleted / $goal articles",style=MaterialTheme.typography.bodyMedium)
+                        }
+                        TextButton(onClick={editing=true}) { Text(if(goal==0) "Set goal" else "Edit") }
+                    }
+                    if(goal>0) LinearProgressIndicator(
+                        progress={ (weekCompleted.toFloat()/goal).coerceIn(0f,1f) },
+                        modifier=Modifier.fillMaxWidth()
+                    )
+                }
+            }
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 FilterChip(!monthly,{monthly=false;shift(-back)},{Text("Week")})
                 FilterChip(monthly,{monthly=true;shift(-back)},{Text("Month")})
@@ -168,6 +184,14 @@ internal fun ActivitySheet(account:Int, dismiss:()->Unit) {
                     if(top!=null) Text("Most read  ·  ${top.key} (${top.value})")
                 }
             }
+            Text("Activity calendar", style=MaterialTheme.typography.titleMedium)
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+                listOf("Mon","Tue","Wed","Thu","Fri","Sat","Sun").forEach { label ->
+                    Box(Modifier.weight(1f),contentAlignment=Alignment.Center) {
+                        Text(label,style=MaterialTheme.typography.labelSmall,color=colors.onSurfaceVariant)
+                    }
+                }
+            }
             val cells=List<LocalDate?>(start.dayOfWeek.value-1){null}+days
             for(row in cells.chunked(7)){
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){
@@ -177,24 +201,33 @@ internal fun ActivitySheet(account:Int, dismiss:()->Unit) {
                         val tint=when {
                             day==null -> androidx.compose.ui.graphics.Color.Transparent
                             day==selected -> colors.primary
+                            day>today -> colors.surfaceContainer
                             n==0 -> colors.surfaceContainerHigh
-                            else -> colors.primary.copy(alpha=(.22f+n*.12f).coerceAtMost(.85f))
+                            n==1 -> colors.primary.copy(alpha=.20f)
+                            n<=3 -> colors.primary.copy(alpha=.42f)
+                            else -> colors.primary
                         }
-                        Box(Modifier.weight(1f).height(36.dp).background(tint,RoundedCornerShape(9.dp))
+                        Box(Modifier.weight(1f).height(36.dp).background(tint,RoundedCornerShape(6.dp))
                             .clickable(enabled=day!=null && day<=today){selected=day},contentAlignment=Alignment.Center){
                             if(day!=null) Text(day.dayOfMonth.toString(),style=MaterialTheme.typography.labelMedium,
-                                color=if(day==selected || n>=4) colors.onPrimary else colors.onSurface)
+                                color=if(day==selected || n>=4) colors.onPrimary else if(day>today) colors.onSurfaceVariant.copy(alpha=.5f) else colors.onSurface)
                         }
                     }
                 }
+            }
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End,verticalAlignment=Alignment.CenterVertically) {
+                Text("Less",style=MaterialTheme.typography.labelSmall,color=colors.onSurfaceVariant)
+                Spacer(Modifier.width(6.dp))
+                listOf(colors.surfaceContainerHigh,colors.primary.copy(alpha=.20f),colors.primary.copy(alpha=.42f),colors.primary).forEach { tint ->
+                    Box(Modifier.padding(end=4.dp).size(13.dp).background(tint,RoundedCornerShape(3.dp)))
+                }
+                Text("More",style=MaterialTheme.typography.labelSmall,color=colors.onSurfaceVariant)
             }
             selected?.let { date ->
                 Text(date.format(fmt)+"  ·  "+prefs.getInt("time:$date",0)/60+" min")
                 period.filter{it.date==date}.forEach { Text(it.title,style=MaterialTheme.typography.bodyMedium) }
             }
-            TextButton(onClick={editing=true}) {
-                Text(if(goal==0) "Set weekly goal" else "Weekly goal  ·  ${entries.count{it.date>=today.minusDays(today.dayOfWeek.value-1L)}} / $goal articles")
-            }
+
             Spacer(Modifier.height(24.dp))
         }
     }
