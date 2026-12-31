@@ -182,7 +182,7 @@ fun FeedsPage(
 
     if (activityVisible) {
         feedsUiState.account?.id?.let { accountId ->
-            ActivitySheet(accountId) { activityVisible = false }
+            ActivitySheet(accountId, groupWithFeedList.flatMap { (_, feeds) -> feeds }.associate { it.id to it.name }) { activityVisible = false }
         }
     }
 
@@ -224,7 +224,7 @@ fun FeedsPage(
                     ) {
                         Icon(Icons.Outlined.DateRange, contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.size(6.dp))
-                        Text("Activity")
+                        Text("Reading activity")
                     }
                     if (subscribeViewModel.rssService.get().addSubscription) {
                         FeedbackIconButton(

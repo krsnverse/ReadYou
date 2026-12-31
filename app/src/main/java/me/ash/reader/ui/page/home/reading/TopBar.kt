@@ -160,6 +160,22 @@ fun TopBar(
                                 onDismissRequest = { menu.value = false },
                             ) {
                                 androidx.compose.material3.DropdownMenuItem(
+                                    text = { androidx.compose.material3.Text("Save to Zotero") },
+                                    enabled = researchLink(link.orEmpty()) != null,
+                                    onClick = { menu.value = false; savePaper(context, link.orEmpty()) },
+                                )
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { androidx.compose.material3.Text("Translate public URL · Google") },
+                                    onClick = {
+                                        menu.value = false
+                                        val target = android.net.Uri.parse("https://translate.google.com/translate")
+                                            .buildUpon().appendQueryParameter("sl","auto")
+                                            .appendQueryParameter("tl","hi").appendQueryParameter("u",publicArticle(link.orEmpty())).build()
+                                        me.ash.reader.ui.component.gecko.GeckoBrowserActivity.open(context,target.toString())
+                                    },
+                                    enabled = publicArticle(link.orEmpty()) != null,
+                                )
+                                androidx.compose.material3.DropdownMenuItem(
                                     text = { androidx.compose.material3.Text("Share link") },
                                     onClick = {
                                         menu.value = false
@@ -184,5 +200,48 @@ fun TopBar(
                 )
             }
         }
+    }
+}
+
+
+private fun publicArticle(url: String): String? {
+    val uri = android.net.Uri.parse(url)
+    val host = uri.host?.lowercase() ?: return null
+    if (uri.scheme != "https" || uri.userInfo != null || host.endsWith("mapmyaccess.com") ||
+        host.endsWith("microsoftonline.com") || host == "www.proquest.com" ||
+        uri.query != null || !host.contains('.') || uri.path.isNullOrBlank()) return null
+    return uri.buildUpon().fragment(null).build().toString()
+}
+
+internal fun researchLink(url: String): String? {
+    val uri = android.net.Uri.parse(url)
+    val host = uri.host?.lowercase() ?: return null
+    if (uri.scheme != "https" || uri.userInfo != null) return null
+    val sources = listOf("sciencedirect.com","springer.com","oup.com","wiley.com","jstor.org",
+        "cambridge.org","sagepub.com","tandfonline.com","doi.org","aeaweb.org","nature.com",
+        "nber.org","arxiv.org","repec.org","ssrn.com","federalreserve.gov","uchicago.edu")
+    val path = uri.path.orEmpty()
+    val doi = Regex("""10\.\d{4,9}/[-._;()/:a-zA-Z0-9]+""").find(path)?.value
+    if (doi != null) return "https://doi.org/" + doi.removeSuffix(".pdf")
+    if (sources.none { host == it || host.endsWith(".$it") }) return null
+    val clean = uri.buildUpon().clearQuery().fragment(null)
+    if (host.endsWith("ssrn.com")) {
+        val id = uri.getQueryParameter("abstract_id")?.toLongOrNull() ?: return null
+        clean.appendQueryParameter("abstract_id",id.toString())
+    }
+    if (host.endsWith("aeaweb.org") && uri.getQueryParameter("id") != null)
+        return uri.getQueryParameter("id")?.takeIf { it.matches(Regex("""10\.\d{4,9}/[-._;()/:a-zA-Z0-9]+""")) }?.let { "https://doi.org/$it" }
+    return clean.build().toString()
+}
+
+internal fun savePaper(context: android.content.Context, url: String) {
+    val paper = researchLink(url) ?: return
+    val send = android.content.Intent(android.content.Intent.ACTION_SEND)
+        .setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, paper)
+        .setPackage("org.zotero.android")
+    try { context.startActivity(send) }
+    catch (_: android.content.ActivityNotFoundException) {
+        android.widget.Toast.makeText(context,"Zotero unavailable. Choose an app to save the link.",android.widget.Toast.LENGTH_LONG).show()
+        context.startActivity(android.content.Intent.createChooser(send.setPackage(null),"Save paper"))
     }
 }

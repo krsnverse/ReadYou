@@ -24,7 +24,7 @@ private fun Context.activityLog(account: Int) =
 
 // A separate record from the RSS read flag. Sample only while a page is visible and focused.
 @Composable
-internal fun TrackReading(account: Int, id: String, publication: String, title: String,
+internal fun TrackReading(account: Int, id: String, feedId: String, publication: String, title: String,
     html: String, list: LazyListState, scroll: ScrollState, starred: Boolean) {
     val view = LocalView.current
     val prefs = remember(account) { view.context.activityLog(account) }
@@ -95,7 +95,7 @@ internal fun TrackReading(account: Int, id: String, publication: String, title: 
                 val enough = elapsed >= (length/42).coerceAtLeast(10)
                 if (!entry.has("day") && progress>=.90f && enough &&
                     Integer.bitCount(coverage)>=7) {
-                    entry.put("day",day).put("title",title).put("publisher",publication)
+                    entry.put("feedId",feedId).put("day",day).put("title",title).put("publisher",publication)
                     flush()
                 } else if (pending>=15) flush()
             }
@@ -107,16 +107,16 @@ private data class Finished(val date: LocalDate,val publisher:String,val title:S
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ActivitySheet(account:Int, dismiss:()->Unit) {
+internal fun ActivitySheet(account:Int, names:Map<String,String> = emptyMap(), dismiss:()->Unit) {
     val context=LocalContext.current
     val prefs=remember(account){context.activityLog(account)}
-    val entries by produceState<List<Finished>>(emptyList(),account) {
+    val entries by produceState<List<Finished>>(emptyList(),account,names) {
         value=withContext(Dispatchers.Default) {
             prefs.all.mapNotNull { (key,v) ->
                 if (!key.startsWith("entry:") || v !is String) return@mapNotNull null
                 val item=JSONObject(v)
                 if (!item.has("day")) null else Finished(LocalDate.parse(item.getString("day")),
-                    item.optString("publisher"),item.optString("title"))
+                    names[item.optString("feedId")] ?: item.optString("publisher"),item.optString("title"))
             }
         }
     }

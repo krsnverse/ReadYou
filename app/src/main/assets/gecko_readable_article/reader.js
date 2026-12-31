@@ -1,7 +1,7 @@
 (() => {
   // No network requests, cookies, hidden content, or page scripts are accessed.
   
-  const limit = 150000;
+  const limit = 2000000;
   function visible(element) {
     if (!element.getClientRects().length) return false;
     for (let e = element; e && e.nodeType === 1; e = e.parentElement) {
@@ -175,7 +175,7 @@
         link.textContent="Open original PDF";
         link.title="Publisher article PDF";
       }
-      if(box.innerHTML.length>180000)return {error:'Article too large for reader transfer.'};
+      if(box.innerHTML.length>limit)return {error:'Long document. Use the publisher’s PDF or read in the browser.'};
       return {html:box.innerHTML};
     }
     return {error:'No readable article found. Open the site or retry.'};

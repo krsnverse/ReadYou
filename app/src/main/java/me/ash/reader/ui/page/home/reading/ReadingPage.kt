@@ -127,8 +127,14 @@ fun ReadingPage(
     val browserLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
             val id = result.data?.getStringExtra(GeckoBrowserActivity.RESULT_ARTICLE_ID)
-            val html = result.data?.getStringExtra(GeckoBrowserActivity.RESULT_ARTICLE_HTML)
-            if (id != null && !html.isNullOrBlank()) viewModel.renderBrowserContent(id, html)
+            val token = result.data?.getStringExtra(GeckoBrowserActivity.RESULT_ARTICLE_HTML)
+            if (id != null && token != null) coroutineScope.launch {
+                val html = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    GeckoBrowserActivity.consumeArticle(context, token)
+                }
+                if (!html.isNullOrBlank()) viewModel.renderBrowserContent(id, html)
+                else android.widget.Toast.makeText(context,"Article expired. Open the source again.",android.widget.Toast.LENGTH_LONG).show()
+            }
         }
     }
 
@@ -155,7 +161,9 @@ fun ReadingPage(
 
     var bringToTop by remember { mutableStateOf(false) }
 
+    val paperSnackbar = remember { androidx.compose.material3.SnackbarHostState() }
     Scaffold(
+        snackbarHost = { androidx.compose.material3.SnackbarHost(paperSnackbar) },
         containerColor = MaterialTheme.colorScheme.surface,
         content = { paddings ->
             Box(modifier = Modifier.fillMaxSize()) {
@@ -282,7 +290,7 @@ fun ReadingPage(
                                 if (current != null && articleId != null && current.article.id == articleId &&
                                     articleId == readerState.articleId && content == readerState.content &&
                                     background == null && (content is ReaderState.FullContent || (content is ReaderState.Description && content.text.orEmpty().length > 1100))) {
-                                    TrackReading(current.feed.accountId,articleId,current.feed.name,title.orEmpty(),
+                                    TrackReading(current.feed.accountId,articleId,current.feed.id,current.feed.name,title.orEmpty(),
                                         content.text.orEmpty(),listState,scrollState,readingUiState.isStarred)
                                 }
                                 val isAtTop = scrollState.value == 0 && listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
@@ -395,7 +403,17 @@ fun ReadingPage(
                                 readerState.content is ReaderState.Error,
                         isBoldCharacters = boldCharacters.value,
                         onUnread = { viewModel.updateReadStatus(it) },
-                        onStarred = { viewModel.updateStarredStatus(it) },
+                        onStarred = { starred ->
+                            viewModel.updateStarredStatus(starred)
+                            val paper = readerState.link.orEmpty()
+                            if (starred && researchLink(paper) != null) {
+                                coroutineScope.launch {
+                                    if (paperSnackbar.showSnackbar("Paper starred", "Save to Zotero",
+                                        duration = androidx.compose.material3.SnackbarDuration.Long) ==
+                                        androidx.compose.material3.SnackbarResult.ActionPerformed) savePaper(context, paper)
+                                }
+                            }
+                        },
                         onNextArticle = {
                             readerState.nextArticle?.let {
                                 val (id, index) = it
@@ -460,5 +478,3 @@ fun ReadingPage(
         )
     }
 }
-
-

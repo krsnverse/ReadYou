@@ -251,7 +251,7 @@ public final class GeckoBrowserActivity extends ComponentActivity {
                                         return;
                                     }
                                     String source=result.optString("html");
-                                    if(source.length()>220000){done(null,"Article too large");return;}
+                                    if(source.length()>2000000){done(null,"Article too large");return;}
                                     org.jsoup.safety.Safelist safe = new org.jsoup.safety.Safelist()
                             .addTags("p","br","hr","h2","h3","h4","blockquote","pre","code","em","strong","sub","sup","ul","ol","li","a","img","figure","figcaption","table","caption","thead","tbody","tfoot","tr","th","td")
                             .addAttributes("a","href","title").addProtocols("a","href","https","http")
@@ -260,7 +260,7 @@ public final class GeckoBrowserActivity extends ComponentActivity {
                         String html = org.jsoup.Jsoup.clean(source, safe);
                         int length = org.jsoup.Jsoup.parseBodyFragment(html).text().length();
 
-                                    if((length < 150) || html.length()>180000) done(null,"Incomplete article");
+                                    if((length < 150) || html.length()>2400000) done(null,"Incomplete article");
                                     else done(html,"Gecko · "+Uri.parse(page).getHost()+" · "+length+" characters");
                                 }
                             });
@@ -360,7 +360,7 @@ public final class GeckoBrowserActivity extends ComponentActivity {
                             return;
                         }
                         String source = result.optString("html");
-                        if (source.length() > 220000) {
+                        if (source.length() > 2000000) {
                             Toast.makeText(GeckoBrowserActivity.this, "Article too large for reader transfer", Toast.LENGTH_LONG).show();
                             return;
                         }
@@ -371,14 +371,27 @@ public final class GeckoBrowserActivity extends ComponentActivity {
                             .addAttributes("td","colspan","rowspan").addAttributes("th","colspan","rowspan");
                         String html = org.jsoup.Jsoup.clean(source, safe);
                         int length = org.jsoup.Jsoup.parseBodyFragment(html).text().length();
-                        if ((length < 150) || html.length() == 0 || html.length() > 180000) {
+                        if ((length < 150) || html.length() == 0 || html.length() > 2400000) {
                             Toast.makeText(GeckoBrowserActivity.this, "No readable article, or the article is too large.", Toast.LENGTH_LONG).show();
                             return;
                         }
-                        Intent data = new Intent().putExtra(RESULT_ARTICLE_ID, articleId)
-                                .putExtra(RESULT_ARTICLE_HTML, html.toString());
-                        setResult(RESULT_OK, data);
-                        finish();
+                        final String id = articleId;
+                        new Thread(() -> {
+                            String token = UUID.randomUUID().toString();
+                            java.io.File file = new java.io.File(getCacheDir(), "read-" + token);
+                            try {
+                                java.nio.file.Files.write(file.toPath(),html.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                                runOnUiThread(() -> {
+                                    if (isFinishing() || isDestroyed()) { file.delete(); return; }
+                                    setResult(RESULT_OK,new Intent().putExtra(RESULT_ARTICLE_ID,id)
+                                        .putExtra(RESULT_ARTICLE_HTML,token));
+                                    finish();
+                                });
+                            } catch (java.io.IOException ex) {
+                                file.delete();
+                                runOnUiThread(() -> Toast.makeText(GeckoBrowserActivity.this,"Unable to cache article",Toast.LENGTH_LONG).show());
+                            }
+                        }, "ArticleTransfer").start();
                     }
                 });
             }
@@ -392,6 +405,59 @@ public final class GeckoBrowserActivity extends ComponentActivity {
         String scheme = uri.getScheme();
         return ("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme))
                 && !TextUtils.isEmpty(uri.getHost());
+    }
+
+    public static String consumeArticle(Context context, String token) {
+        if (!token.matches("[a-f0-9-]{36}")) return null;
+        java.io.File file = new java.io.File(context.getCacheDir(),"read-" + token);
+        try {
+            return new String(java.nio.file.Files.readAllBytes(file.toPath()),java.nio.charset.StandardCharsets.UTF_8);
+        } catch (java.io.IOException ex) { return null; }
+        finally { file.delete(); }
+    }
+
+    private void receiveDocument(org.mozilla.geckoview.WebResponse response) {
+        java.io.InputStream stream = response.body;
+        if (stream == null) return;
+        new Thread(() -> {
+            java.io.File copy = null;
+            try (java.io.BufferedInputStream input = new java.io.BufferedInputStream(stream)) {
+                input.mark(8);
+                for (byte b : "%PDF-".getBytes(java.nio.charset.StandardCharsets.US_ASCII))
+                    if (input.read() != b) throw new java.io.IOException();
+                input.reset();
+                java.io.File dir = new java.io.File(getCacheDir(),"papers");
+                dir.mkdirs();
+                java.io.File[] old = dir.listFiles();
+                if (old != null) for (java.io.File f : old)
+                    if (System.currentTimeMillis() - f.lastModified() > 86400000L) f.delete();
+                copy = java.io.File.createTempFile("paper-", ".pdf",dir);
+                try (java.io.OutputStream out = new java.io.FileOutputStream(copy)) {
+                    byte[] buf = new byte[32768];
+                    int n;
+                    long total = 0;
+                    while ((n=input.read(buf)) != -1) {
+                        total += n;
+                        if (total > 128L*1024*1024) throw new java.io.IOException();
+                        out.write(buf,0,n);
+                    }
+                }
+                Uri uri = androidx.core.content.FileProvider.getUriForFile(this,getPackageName()+".fileprovider",copy);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    Intent open = new Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/pdf")
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    Intent share = new Intent(Intent.ACTION_SEND).setType("application/pdf")
+                        .putExtra(Intent.EXTRA_STREAM,uri).setClipData(ClipData.newRawUri("Paper", uri))
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivity(Intent.createChooser(open,"Open or save PDF")
+                        .putExtra(Intent.EXTRA_INITIAL_INTENTS,new Intent[]{share}));
+                });
+            } catch (Exception ex) {
+                if (copy != null) copy.delete();
+                runOnUiThread(() -> Toast.makeText(this,"Could not open download. Choose a PDF up to 128 MB.",Toast.LENGTH_LONG).show());
+            }
+        }, "PaperDownload").start();
     }
 
     public static boolean open(Context context, String url) {
@@ -423,6 +489,8 @@ public final class GeckoBrowserActivity extends ComponentActivity {
             setTitle(R.string.gecko_browser);
             chrome = new GeckoChromeState(currentUrl);
             geckoView = new GeckoView(this);
+            geckoView.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_YES);
+            geckoView.setAutofillEnabled(true);
             if (runtime == null) runtime = GeckoRuntime.create(getApplicationContext());
             addons = new GeckoAddonManager(this, runtime, url -> { if (session != null) session.loadUri(url); });
             GeckoBrowserChrome.install(this, geckoView, chrome, addons, articleId != null, this::requestArticle,
@@ -435,7 +503,11 @@ public final class GeckoBrowserActivity extends ComponentActivity {
                     url -> { if (session != null && isWebUrl(url)) session.loadUri(url); });
 
             session = new GeckoSession(new GeckoSessionSettings.Builder().usePrivateMode(false).build());
-            session.setContentDelegate(new GeckoSession.ContentDelegate() {});
+            session.setContentDelegate(new GeckoSession.ContentDelegate() {
+                @Override public void onExternalResponse(GeckoSession s, org.mozilla.geckoview.WebResponse response) {
+                    receiveDocument(response);
+                }
+            });
             session.setPromptDelegate(new GeckoSession.PromptDelegate() {
                 @Override public GeckoResult<PromptResponse> onFilePrompt(GeckoSession s, FilePrompt prompt) {
                     return showFilePicker(prompt);
