@@ -159,6 +159,13 @@ fun TopBar(
                                 expanded = menu.value,
                                 onDismissRequest = { menu.value = false },
                             ) {
+                                institutionalLink(link.orEmpty())?.let { destination ->
+                                    androidx.compose.material3.DropdownMenuItem(
+                                        text = { androidx.compose.material3.Text("Open through JMI") },
+                                        onClick = { menu.value = false; onOpenBrowser?.invoke(destination) },
+                                    )
+                                }
+                                if (researchLink(link.orEmpty()) != null)
                                 androidx.compose.material3.DropdownMenuItem(
                                     text = { androidx.compose.material3.Text("Save to Zotero") },
                                     enabled = researchLink(link.orEmpty()) != null,
@@ -244,4 +251,19 @@ internal fun savePaper(context: android.content.Context, url: String) {
         android.widget.Toast.makeText(context,"Zotero unavailable. Choose an app to save the link.",android.widget.Toast.LENGTH_LONG).show()
         context.startActivity(android.content.Intent.createChooser(send.setPackage(null),"Save paper"))
     }
+}
+
+private fun institutionalLink(url: String): String? {
+    val uri = android.net.Uri.parse(url)
+    val host = uri.host?.lowercase() ?: return null
+    if (uri.scheme != "https" || uri.userInfo != null || uri.port != -1 ||
+        uri.queryParameterNames.any { it.lowercase() in setOf("ticket","accountid","parentsessionid","ezproxy","code","token","access_token") }) return null
+    val publisher = when (host) {
+        "academic.oup.com", "www.sciencedirect.com", "onlinelibrary.wiley.com",
+        "www.jstor.org", "www.cambridge.org", "link.springer.com", "journals.sagepub.com",
+        "www.tandfonline.com", "www.epw.in" -> host
+        "sciencedirect.com", "jstor.org", "cambridge.org", "epw.in" -> "www.$host"
+        else -> return null
+    }
+    return uri.buildUpon().authority(publisher.replace('.', '-') + ".jmi.mapmyaccess.com").build().toString()
 }
